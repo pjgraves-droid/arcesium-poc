@@ -1,9 +1,53 @@
 @import "tailwindcss";
 
+:root {
+  /* Barrenjoey Core Palette */
+  --bj-ochre: #D58A5D;
+  --bj-earth: #B06C49;
+  --bj-onyx: #333F48;
+  --bj-onyx-text: #2A3037;
+  --bj-sandstone: #E0D2C0;
+  --bj-sandstone-50: #EFE8DF;
+  --bj-sandstone-25: #F7F4EF;
+  --bj-white: #FFFFFF;
+
+  /* Barrenjoey Secondary Chart Palette */
+  --bj-banksia: #CB9B45;
+  --bj-fern: #849041;
+  --bj-eucalypt: #7F9B88;
+  --bj-surf: #7E98AB;
+  --bj-jacaranda: #88859E;
+  --bj-storm: #8C8C8C;
+
+  /* Barrenjoey System Palette */
+  --bj-positive: #00883C;
+  --bj-negative: #DA291C;
+
+  /* Semantic Tokens */
+  --bg: var(--bj-sandstone-25);
+  --surface: var(--bj-white);
+  --text: var(--bj-onyx-text);
+  --text-muted: #5C646B;
+  --border: var(--bj-sandstone);
+  --accent: var(--bj-ochre);
+  --accent-fg: var(--bj-onyx-text);
+  --primary-action: var(--bj-onyx);
+  --primary-action-fg: var(--bj-white);
+  --radius: 6px;
+  --font-serif: "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --font-sans: "Montserrat", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
 @layer base {
   body {
-    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
     font-feature-settings: "tnum" on, "lnum" on;
+  }
+
+  h1, h2, h3, .font-serif-bj {
+    font-family: var(--font-serif);
   }
 }
 

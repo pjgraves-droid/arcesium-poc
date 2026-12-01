@@ -73,42 +73,43 @@ export function OverviewTab({ onNavigate }: { onNavigate: (tab: string) => void 
     apiGet<OverviewData>('/api/overview').then(setData).catch((e) => setError(e.message));
   }, []);
 
-  if (error) return <div className="p-6 text-red-600 text-sm">Failed to load overview: {error}</div>;
-  if (!data) return <div className="p-6 text-slate-500 text-sm">Loading operational snapshot...</div>;
+  if (error) return <div className="p-6 text-[#DA291C] text-sm">Failed to load overview: {error}</div>;
+  if (!data) return <div className="p-6 text-[#5C646B] text-sm">Loading operational snapshot...</div>;
 
   const { kpis } = data;
-  const barColors = ['#0f766e', '#1d4ed8', '#6366f1', '#b45309'];
+  // Barrenjoey chart palette: Ochre, Surf, Eucalypt, Earth
+  const barColors = ['#D58A5D', '#7E98AB', '#7F9B88', '#B06C49'];
 
   return (
     <div className="space-y-6">
       {/* KPI Strip */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-4">
-        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
+        <div className="bg-white border border-[#E0D2C0] rounded-md p-4">
+          <div className="flex items-center justify-between text-[11px] font-semibold tracking-wider text-[#5C646B]">
             <span>TOTAL PLATFORM NAV</span>
-            <Wallet className="w-4 h-4 text-teal-600" />
+            <Wallet className="w-4 h-4 text-[#B06C49]" />
           </div>
-          <div className="mt-2 text-2xl font-semibold text-slate-900 tabular-nums">
+          <div className="mt-2 font-serif-bj text-2xl font-bold text-[#2A3037] tabular-nums">
             {fmtCompactUsd(kpis.total_nav_usd)}
           </div>
-          <div className="mt-1 text-xs text-slate-500 tabular-nums">
+          <div className="mt-1 text-xs text-[#5C646B] tabular-nums">
             MV {fmtCompactUsd(kpis.gross_market_value_usd)} · Cash {fmtCompactUsd(kpis.cash_balance_usd)}
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
+        <div className="bg-white border border-[#E0D2C0] rounded-md p-4">
+          <div className="flex items-center justify-between text-[11px] font-semibold tracking-wider text-[#5C646B]">
             <span>DAILY P&L (T+0)</span>
-            <TrendingUp className="w-4 h-4 text-emerald-600" />
+            <TrendingUp className="w-4 h-4 text-[#00883C]" />
           </div>
           <div
-            className={`mt-2 text-2xl font-semibold tabular-nums ${
-              kpis.daily_pnl_usd >= 0 ? 'text-emerald-700' : 'text-rose-700'
+            className={`mt-2 font-serif-bj text-2xl font-bold tabular-nums ${
+              kpis.daily_pnl_usd >= 0 ? 'text-[#00883C]' : 'text-[#DA291C]'
             }`}
           >
             {fmtCompactUsd(kpis.daily_pnl_usd, true)}
           </div>
-          <div className="mt-1 text-xs text-slate-500 tabular-nums">
+          <div className="mt-1 text-xs text-[#5C646B] tabular-nums">
             {kpis.daily_pnl_pct >= 0 ? '+' : ''}
             {kpis.daily_pnl_pct}% intraday · Unrealized {fmtCompactUsd(kpis.unrealized_pnl_usd, true)}
           </div>
@@ -116,76 +117,77 @@ export function OverviewTab({ onNavigate }: { onNavigate: (tab: string) => void 
 
         <button
           onClick={() => onNavigate('reconciliations')}
-          className="text-left bg-white border border-slate-200 hover:border-teal-400 rounded-xl p-4 shadow-xs transition"
+          className="text-left bg-white border border-[#E0D2C0] hover:border-[#B06C49] rounded-md p-4 transition"
         >
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
+          <div className="flex items-center justify-between text-[11px] font-semibold tracking-wider text-[#5C646B]">
             <span>RECON MATCH RATE</span>
-            <AlertTriangle className={`w-4 h-4 ${kpis.open_breaks > 0 ? 'text-amber-500' : 'text-emerald-600'}`} />
+            <AlertTriangle className={`w-4 h-4 ${kpis.open_breaks > 0 ? 'text-[#CB9B45]' : 'text-[#00883C]'}`} />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-semibold text-slate-900 tabular-nums">{kpis.match_rate_pct}%</span>
-            <span className="text-xs font-medium text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded">
+            <span className="font-serif-bj text-2xl font-bold text-[#2A3037] tabular-nums">{kpis.match_rate_pct}%</span>
+            <span className="text-[11px] font-semibold text-[#2A3037] bg-[#EFE8DF] border border-[#E0D2C0] px-1.5 py-0.5 rounded">
               {kpis.open_breaks} open
             </span>
           </div>
-          <div className="mt-1 text-xs text-slate-500 flex items-center gap-1">
+          <div className="mt-1 text-xs text-[#B06C49] font-medium flex items-center gap-1">
             {kpis.critical_breaks} critical blocking NAV <ArrowUpRight className="w-3 h-3" />
           </div>
         </button>
 
         <button
           onClick={() => onNavigate('treasury')}
-          className="text-left bg-white border border-slate-200 hover:border-teal-400 rounded-xl p-4 shadow-xs transition"
+          className="text-left bg-white border border-[#E0D2C0] hover:border-[#B06C49] rounded-md p-4 transition"
         >
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
+          <div className="flex items-center justify-between text-[11px] font-semibold tracking-wider text-[#5C646B]">
             <span>CREDIT UTILIZATION</span>
-            <Landmark className="w-4 h-4 text-blue-600" />
+            <Landmark className="w-4 h-4 text-[#7E98AB]" />
           </div>
-          <div className="mt-2 text-2xl font-semibold text-slate-900 tabular-nums">
+          <div className="mt-2 font-serif-bj text-2xl font-bold text-[#2A3037] tabular-nums">
             {kpis.credit_utilization_pct}%
           </div>
-          <div className="mt-1 text-xs text-slate-500 tabular-nums">
+          <div className="mt-1 text-xs text-[#5C646B] tabular-nums">
             Collateral posted {fmtCompactUsd(kpis.collateral_posted_usd)}
           </div>
         </button>
 
         <button
           onClick={() => onNavigate('datastack')}
-          className="text-left bg-white border border-slate-200 hover:border-teal-400 rounded-xl p-4 shadow-xs transition"
+          className="text-left bg-white border border-[#E0D2C0] hover:border-[#B06C49] rounded-md p-4 transition"
         >
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
+          <div className="flex items-center justify-between text-[11px] font-semibold tracking-wider text-[#5C646B]">
             <span>DATA QUALITY GATE</span>
-            <ShieldCheck className="w-4 h-4 text-teal-600" />
+            <ShieldCheck className="w-4 h-4 text-[#7F9B88]" />
           </div>
-          <div className="mt-2 text-2xl font-semibold text-slate-900 tabular-nums">
+          <div className="mt-2 font-serif-bj text-2xl font-bold text-[#2A3037] tabular-nums">
             {kpis.dq_score_pct}%
           </div>
-          <div className="mt-1 text-xs text-slate-500">Automated Financial Data Stack rules</div>
+          <div className="mt-1 text-xs text-[#5C646B]">Automated Financial Data Stack rules</div>
         </button>
       </div>
 
       {/* Charts Row */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div className="lg:col-span-2 bg-white border border-slate-200 rounded-xl p-5 shadow-xs">
+        <div className="lg:col-span-2 bg-white border border-[#E0D2C0] rounded-md p-5">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">Gross Exposure by Asset Class</h2>
-              <p className="text-xs text-slate-500">Multi-asset unified book across Equities, Fixed Income, Derivatives, and Private Credit</p>
+              <h2 className="font-serif-bj text-base font-bold text-[#B06C49]">Gross Exposure by Asset Class</h2>
+              <p className="text-xs text-[#5C646B]">Multi-asset unified book across Equities, Fixed Income, Derivatives, and Private Credit</p>
             </div>
           </div>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={data.asset_breakdown} margin={{ top: 8, right: 16, left: 8, bottom: 8 }}>
-                <XAxis dataKey="asset_class" tick={{ fontSize: 12, fill: '#475569' }} />
+                <XAxis dataKey="asset_class" tick={{ fontSize: 12, fill: '#2A3037' }} stroke="#E0D2C0" />
                 <YAxis
                   tickFormatter={(v) => `$${(v / 1_000_000).toFixed(0)}M`}
-                  tick={{ fontSize: 12, fill: '#475569' }}
+                  tick={{ fontSize: 12, fill: '#5C646B' }}
+                  stroke="#E0D2C0"
                 />
                 <Tooltip
                   formatter={(value: unknown) => [fmtUsd(Number(value)), 'Market Value']}
-                  contentStyle={{ borderRadius: 8, borderColor: '#e2e8f0', fontSize: 12 }}
+                  contentStyle={{ borderRadius: 6, borderColor: '#E0D2C0', fontSize: 12, backgroundColor: '#FFFFFF' }}
                 />
-                <Bar dataKey="market_value_usd" radius={[6, 6, 0, 0]} maxBarSize={68} isAnimationActive={false}>
+                <Bar dataKey="market_value_usd" radius={[4, 4, 0, 0]} maxBarSize={68} isAnimationActive={false}>
                   {data.asset_breakdown.map((_, idx) => (
                     <Cell key={idx} fill={barColors[idx % barColors.length]} />
                   ))}
@@ -195,23 +197,23 @@ export function OverviewTab({ onNavigate }: { onNavigate: (tab: string) => void 
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs">
-          <h2 className="text-sm font-semibold text-slate-900">Fund P&L Summary</h2>
-          <p className="text-xs text-slate-500 mb-4">Live intraday & unrealized attribution</p>
+        <div className="bg-white border border-[#E0D2C0] rounded-md p-5">
+          <h2 className="font-serif-bj text-base font-bold text-[#B06C49]">Fund P&L Summary</h2>
+          <p className="text-xs text-[#5C646B] mb-4">Live intraday & unrealized attribution</p>
           <div className="space-y-3">
             {data.fund_breakdown.map((f) => (
-              <div key={f.fund} className="p-3 rounded-lg bg-slate-50 border border-slate-100">
+              <div key={f.fund} className="p-3.5 rounded-md bg-[#F7F4EF] border border-[#E0D2C0]">
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-slate-900">{f.fund}</span>
-                  <span className="text-xs font-medium text-slate-500 tabular-nums">
+                  <span className="text-sm font-semibold text-[#2A3037]">{f.fund}</span>
+                  <span className="text-xs font-semibold text-[#333F48] tabular-nums">
                     {fmtCompactUsd(f.market_value_usd)}
                   </span>
                 </div>
                 <div className="mt-2 flex items-center justify-between text-xs tabular-nums">
-                  <span className={f.daily_pnl_usd >= 0 ? 'text-emerald-700 font-medium' : 'text-rose-700 font-medium'}>
+                  <span className={f.daily_pnl_usd >= 0 ? 'text-[#00883C] font-semibold' : 'text-[#DA291C] font-semibold'}>
                     Daily: {fmtCompactUsd(f.daily_pnl_usd, true)}
                   </span>
-                  <span className="text-slate-600">
+                  <span className="text-[#5C646B]">
                     Unrealized: {fmtCompactUsd(f.total_pnl_usd, true)}
                   </span>
                 </div>
@@ -223,35 +225,35 @@ export function OverviewTab({ onNavigate }: { onNavigate: (tab: string) => void 
 
       {/* Counterparty Exposure + Audit Feed */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs">
+        <div className="bg-white border border-[#E0D2C0] rounded-md p-5">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">Prime Broker & Custodian Exposure</h2>
-              <p className="text-xs text-slate-500">Gross holdings vs. master credit limits</p>
+              <h2 className="font-serif-bj text-base font-bold text-[#B06C49]">Prime Broker & Custodian Exposure</h2>
+              <p className="text-xs text-[#5C646B]">Gross holdings vs. master credit limits</p>
             </div>
             <button
               onClick={() => onNavigate('treasury')}
-              className="text-xs font-medium text-teal-700 hover:text-teal-800"
+              className="text-xs font-semibold text-[#333F48] hover:text-[#B06C49] underline underline-offset-2"
             >
               Open Treasury →
             </button>
           </div>
-          <div className="space-y-3.5">
+          <div className="space-y-4">
             {data.counterparty_exposure.map((cp) => (
               <div key={cp.counterparty_id}>
-                <div className="flex items-center justify-between text-xs mb-1">
-                  <span className="font-medium text-slate-800">
+                <div className="flex items-center justify-between text-xs mb-1.5">
+                  <span className="font-semibold text-[#2A3037]">
                     {cp.counterparty_name}{' '}
-                    <span className="text-slate-400 font-normal">({cp.counterparty_id})</span>
+                    <span className="text-[#8C8C8C] font-normal">({cp.counterparty_id})</span>
                   </span>
-                  <span className="tabular-nums text-slate-600">
+                  <span className="tabular-nums text-[#5C646B]">
                     {fmtCompactUsd(cp.gross_exposure_usd)} / {fmtCompactUsd(cp.credit_limit_usd)} ({cp.utilization_pct}%)
                   </span>
                 </div>
-                <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                <div className="w-full h-2 bg-[#EFE8DF] rounded-full overflow-hidden">
                   <div
                     className={`h-full rounded-full ${
-                      cp.utilization_pct > 70 ? 'bg-amber-500' : 'bg-teal-600'
+                      cp.utilization_pct > 70 ? 'bg-[#CB9B45]' : 'bg-[#D58A5D]'
                     }`}
                     style={{ width: `${Math.min(cp.utilization_pct, 100)}%` }}
                   />
@@ -261,25 +263,25 @@ export function OverviewTab({ onNavigate }: { onNavigate: (tab: string) => void 
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs">
+        <div className="bg-white border border-[#E0D2C0] rounded-md p-5">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">Immutable Operations Audit Trail</h2>
-              <p className="text-xs text-slate-500">Reconciliation runs, overrides, feed ingests, and treasury transfers</p>
+              <h2 className="font-serif-bj text-base font-bold text-[#B06C49]">Immutable Operations Audit Trail</h2>
+              <p className="text-xs text-[#5C646B]">Reconciliation runs, overrides, feed ingests, and treasury transfers</p>
             </div>
-            <Clock className="w-4 h-4 text-slate-400" />
+            <Clock className="w-4 h-4 text-[#8C8C8C]" />
           </div>
           <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
             {data.recent_audit.map((ev) => (
-              <div key={ev.audit_id} className="text-xs border-l-2 border-teal-500 pl-3 py-1">
+              <div key={ev.audit_id} className="text-xs border-l-2 border-[#D58A5D] pl-3 py-1">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-slate-800">
-                    {ev.action} · <span className="text-teal-700">{ev.entity_id}</span>
+                  <span className="font-semibold text-[#2A3037]">
+                    {ev.action} · <span className="text-[#B06C49]">{ev.entity_id}</span>
                   </span>
-                  <span className="text-slate-400 tabular-nums">{ev.created_at.slice(11, 19)} UTC</span>
+                  <span className="text-[#8C8C8C] tabular-nums">{ev.created_at.slice(11, 19)} UTC</span>
                 </div>
-                <div className="text-slate-600 mt-0.5">{ev.details}</div>
-                <div className="text-slate-400 mt-0.5">Actor: {ev.actor}</div>
+                <div className="text-[#5C646B] mt-0.5">{ev.details}</div>
+                <div className="text-[#8C8C8C] mt-0.5">Actor: {ev.actor}</div>
               </div>
             ))}
           </div>

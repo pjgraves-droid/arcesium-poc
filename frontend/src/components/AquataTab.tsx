@@ -63,55 +63,55 @@ export function AquataTab() {
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
       {/* Left: Governed Data Catalog */}
       <div className="lg:col-span-4 space-y-3">
-        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
+        <div className="bg-white border border-[#E0D2C0] rounded-md p-4">
           <div className="flex items-center gap-2 mb-3">
-            <Database className="w-4 h-4 text-teal-700" />
-            <h2 className="text-sm font-semibold text-slate-900">Aquata Governed Data Catalog</h2>
+            <Database className="w-4 h-4 text-[#B06C49]" />
+            <h2 className="font-serif-bj text-base font-bold text-[#B06C49]">Aquata Governed Data Catalog</h2>
           </div>
           <div className="space-y-2">
             {catalog.map((t) => (
               <button
                 key={t.table_name}
                 onClick={() => setSelectedTable(t)}
-                className={`w-full text-left p-2.5 rounded-lg border transition ${
+                className={`w-full text-left p-2.5 rounded-md border transition ${
                   selectedTable?.table_name === t.table_name
-                    ? 'border-teal-500 bg-teal-50/50'
-                    : 'border-slate-200 hover:bg-slate-50'
+                    ? 'border-[#B06C49] bg-[#EFE8DF]'
+                    : 'border-[#E0D2C0] hover:bg-[#F7F4EF]'
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-semibold text-slate-900">{t.table_name}</span>
-                  <span className="text-[11px] text-slate-500 tabular-nums">{t.row_count} rows</span>
+                  <span className="font-mono text-xs font-semibold text-[#2A3037]">{t.table_name}</span>
+                  <span className="text-[11px] text-[#5C646B] tabular-nums">{t.row_count} rows</span>
                 </div>
-                <div className="text-[11px] text-teal-700 mt-0.5">{t.domain}</div>
+                <div className="text-[11px] text-[#B06C49] font-medium mt-0.5">{t.domain}</div>
               </button>
             ))}
           </div>
         </div>
 
         {selectedTable && (
-          <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-3">
+          <div className="bg-white border border-[#E0D2C0] rounded-md p-4 space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-semibold uppercase text-slate-500 flex items-center gap-1.5">
-                <Layers className="w-3.5 h-3.5 text-teal-700" />
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-[#5C646B] flex items-center gap-1.5">
+                <Layers className="w-3.5 h-3.5 text-[#B06C49]" />
                 Lineage & Schema: {selectedTable.table_name}
               </h3>
             </div>
-            <p className="text-xs text-slate-600">{selectedTable.description}</p>
-            <div className="text-[11px] bg-slate-50 border border-slate-200 rounded-lg p-2.5 space-y-1">
-              <div className="text-slate-500">
-                Upstream: <span className="text-slate-800 font-medium">{selectedTable.upstream}</span>
+            <p className="text-xs text-[#5C646B]">{selectedTable.description}</p>
+            <div className="text-[11px] bg-[#F7F4EF] border border-[#E0D2C0] rounded-md p-2.5 space-y-1">
+              <div className="text-[#5C646B]">
+                Upstream: <span className="text-[#2A3037] font-semibold">{selectedTable.upstream}</span>
               </div>
-              <div className="text-slate-500 flex items-center gap-1">
-                <ArrowRight className="w-3 h-3 text-teal-600" />
-                Downstream: <span className="text-slate-800 font-medium">{selectedTable.downstream}</span>
+              <div className="text-[#5C646B] flex items-center gap-1">
+                <ArrowRight className="w-3 h-3 text-[#B06C49]" />
+                Downstream: <span className="text-[#2A3037] font-semibold">{selectedTable.downstream}</span>
               </div>
             </div>
-            <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 text-[11px] font-mono">
+            <div className="max-h-48 overflow-y-auto divide-y divide-[#E0D2C0]/50 text-[11px] font-mono">
               {selectedTable.columns.map((c) => (
                 <div key={c.name} className="py-1 flex items-center justify-between">
-                  <span className="text-slate-800">{c.name}</span>
-                  <span className="text-slate-400">{c.type}</span>
+                  <span className="text-[#2A3037]">{c.name}</span>
+                  <span className="text-[#8C8C8C]">{c.type}</span>
                 </div>
               ))}
             </div>
@@ -121,18 +121,18 @@ export function AquataTab() {
 
       {/* Right: DuckDB SQL Workbench */}
       <div className="lg:col-span-8 space-y-4">
-        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-3">
+        <div className="bg-white border border-[#E0D2C0] rounded-md p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">DuckDB Analytical SQL Workbench</h2>
-              <p className="text-xs text-slate-500">
+              <h2 className="font-serif-bj text-base font-bold text-[#B06C49]">DuckDB Analytical SQL Workbench</h2>
+              <p className="text-xs text-[#5C646B]">
                 Direct read-only SQL over the harmonized investment tables (mirrors Arcesium's DuckDB / Snowflake Direct Share layer).
               </p>
             </div>
             <button
               onClick={() => runSql(sql)}
               disabled={running}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium bg-teal-700 hover:bg-teal-800 text-white rounded-lg disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold bg-[#D58A5D] hover:bg-[#c87d50] text-[#2A3037] rounded-md disabled:opacity-50"
             >
               <Play className="w-3.5 h-3.5" />
               {running ? 'Running...' : 'Execute SQL'}
@@ -147,7 +147,7 @@ export function AquataTab() {
                   setSql(s.sql);
                   runSql(s.sql);
                 }}
-                className="px-2.5 py-1 text-[11px] font-medium bg-slate-100 hover:bg-teal-50 hover:text-teal-800 text-slate-700 rounded-md border border-slate-200 transition"
+                className="px-2.5 py-1 text-[11px] font-medium bg-[#F7F4EF] hover:bg-[#EFE8DF] text-[#2A3037] rounded border border-[#E0D2C0] transition"
               >
                 {s.name}
               </button>
@@ -158,38 +158,38 @@ export function AquataTab() {
             rows={6}
             value={sql}
             onChange={(e) => setSql(e.target.value)}
-            className="w-full font-mono text-xs bg-slate-950 text-emerald-300 rounded-lg p-3.5 focus:outline-none focus:ring-2 focus:ring-teal-500"
+            className="w-full font-mono text-xs bg-[#2A3037] text-[#F7F4EF] rounded-md p-3.5 focus:outline-none focus:ring-2 focus:ring-[#D58A5D]"
           />
 
           {error && (
-            <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+            <div className="text-xs text-[#DA291C] bg-[#DA291C]/10 border border-[#DA291C]/30 rounded-md px-3 py-2">
               {error}
             </div>
           )}
         </div>
 
         {result && (
-          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
-            <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs text-slate-600">
+          <div className="bg-white border border-[#E0D2C0] rounded-md overflow-hidden">
+            <div className="px-4 py-2.5 bg-[#EFE8DF] border-b border-[#E0D2C0] flex items-center justify-between text-xs text-[#2A3037]">
               <span>{result.row_count} rows returned</span>
-              <span className="font-mono text-teal-700 font-medium">DuckDB · {result.elapsed_ms} ms</span>
+              <span className="font-mono text-[#B06C49] font-semibold">DuckDB · {result.elapsed_ms} ms</span>
             </div>
             <div className="overflow-x-auto max-h-96">
               <table className="w-full text-xs">
-                <thead className="bg-slate-50/80 border-b border-slate-200 text-slate-500">
+                <thead className="bg-[#F7F4EF] border-b border-[#E0D2C0] text-[#5C646B]">
                   <tr>
                     {result.columns.map((c) => (
-                      <th key={c} className="px-3 py-2 text-left font-mono font-medium">
+                      <th key={c} className="px-3 py-2 text-left font-mono font-semibold">
                         {c}
                       </th>
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-[#E0D2C0]/50">
                   {result.rows.map((row, idx) => (
-                    <tr key={idx} className="hover:bg-slate-50">
+                    <tr key={idx} className="hover:bg-[#F7F4EF]">
                       {result.columns.map((c) => (
-                        <td key={c} className="px-3 py-2 font-mono text-[11px] text-slate-800 whitespace-nowrap">
+                        <td key={c} className="px-3 py-2 font-mono text-[11px] text-[#2A3037] whitespace-nowrap">
                           {row[c] === null || row[c] === undefined ? 'NULL' : String(row[c])}
                         </td>
                       ))}

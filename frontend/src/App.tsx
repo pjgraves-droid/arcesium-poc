@@ -59,25 +59,29 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex bg-slate-50 text-slate-900">
-      {/* Sidebar */}
-      <aside className="w-64 bg-[#0B162C] text-slate-300 flex flex-col shrink-0">
-        <div className="px-5 py-5 border-b border-slate-800">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-teal-500/20 border border-teal-400/40 flex items-center justify-center text-teal-300 font-bold text-sm">
+    <div className="min-h-screen flex bg-[#F7F4EF] text-[#2A3037]">
+      {/* Onyx Sidebar */}
+      <aside className="w-64 bg-[#333F48] text-[#F7F4EF] flex flex-col shrink-0 border-r border-[#2A3037]">
+        <div className="px-5 py-5 border-b border-white/10">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded bg-[#D58A5D] text-[#2A3037] flex items-center justify-center font-serif-bj font-bold text-base">
               M
             </div>
             <div>
-              <div className="text-sm font-semibold text-white tracking-tight">Meridian Ops</div>
-              <div className="text-[10px] text-teal-300 uppercase tracking-wider">Arcesium-Class POC</div>
+              <div className="font-serif-bj text-base font-bold text-white tracking-tight leading-tight">
+                Meridian Ops
+              </div>
+              <div className="text-[10px] text-[#D58A5D] uppercase tracking-widest font-medium mt-0.5">
+                Arcesium-Class POC
+              </div>
             </div>
           </div>
         </div>
 
-        <nav className="flex-1 px-3 py-4 space-y-5">
+        <nav className="flex-1 px-3 py-5 space-y-6">
           {['OPTERRA OPERATIONS', 'AQUATA DATA PLATFORM'].map((group) => (
             <div key={group}>
-              <div className="px-2.5 mb-2 text-[10px] font-semibold tracking-wider text-slate-500">
+              <div className="px-2.5 mb-2 text-[10px] font-semibold tracking-widest text-[#E0D2C0]/70">
                 {group}
               </div>
               <div className="space-y-1">
@@ -88,10 +92,10 @@ export default function App() {
                     <button
                       key={item.id}
                       onClick={() => setTab(item.id)}
-                      className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition ${
+                      className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-xs font-medium transition ${
                         active
-                          ? 'bg-teal-600/20 text-teal-300 border border-teal-500/30'
-                          : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
+                          ? 'bg-[#D58A5D] text-[#2A3037] font-semibold'
+                          : 'text-[#F7F4EF]/85 hover:bg-white/10 hover:text-white'
                       }`}
                     >
                       <Icon className="w-4 h-4 shrink-0" />
@@ -104,24 +108,24 @@ export default function App() {
           ))}
         </nav>
 
-        <div className="p-3 border-t border-slate-800">
+        <div className="p-3.5 border-t border-white/10">
           <button
             onClick={() => openCopilotWith()}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold transition"
+            className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-md bg-[#D58A5D] hover:bg-[#c87d50] text-[#2A3037] text-xs font-semibold transition"
           >
             <Sparkles className="w-4 h-4" />
             Aquata Ops Copilot
           </button>
-          <div className="mt-3 px-2 flex items-center justify-between text-[10px] text-slate-500">
+          <div className="mt-3 px-1 flex items-center justify-between text-[10px] text-[#E0D2C0]/75">
             <span className="flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+              <span className="w-1.5 h-1.5 rounded-full bg-[#00883C]" />
               DuckDB Engine Live
             </span>
             <a
               href="https://devin-gtm.devinenterprise.com/sessions/c0c14a0d957340b09b046505490c4d44"
               target="_blank"
               rel="noreferrer"
-              className="text-slate-400 hover:text-teal-300 underline underline-offset-2"
+              className="text-[#E0D2C0] hover:text-white underline underline-offset-2"
             >
               Request changes
             </a>
@@ -131,21 +135,23 @@ export default function App() {
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between gap-4">
+        <header className="bg-white border-b border-[#E0D2C0] px-6 py-4 flex items-center justify-between gap-4">
           <div>
-            <h1 className="text-lg font-semibold text-slate-900">{TITLES[tab].title}</h1>
-            <p className="text-xs text-slate-500">{TITLES[tab].subtitle}</p>
+            <h1 className="font-serif-bj text-xl font-bold text-[#2A3037] leading-tight">
+              {TITLES[tab].title}
+            </h1>
+            <p className="text-xs text-[#5C646B] mt-0.5">{TITLES[tab].subtitle}</p>
           </div>
           <div className="flex items-center gap-3">
-            <span className="hidden sm:inline-flex items-center gap-1.5 text-xs text-slate-600 bg-slate-100 px-2.5 py-1 rounded-full">
-              <Activity className="w-3.5 h-3.5 text-teal-600" />
+            <span className="hidden sm:inline-flex items-center gap-1.5 text-xs text-[#2A3037] bg-[#F7F4EF] border border-[#E0D2C0] px-3 py-1 rounded-full">
+              <Activity className="w-3.5 h-3.5 text-[#B06C49]" />
               3 Funds · 4 Counterparties · 18 Positions
             </span>
             <button
               onClick={() => openCopilotWith()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-slate-900 hover:bg-slate-800 text-white rounded-lg"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold bg-[#333F48] hover:bg-[#2A3037] text-white rounded-md transition"
             >
-              <Sparkles className="w-3.5 h-3.5 text-teal-300" />
+              <Sparkles className="w-3.5 h-3.5 text-[#D58A5D]" />
               Ask Copilot
             </button>
           </div>

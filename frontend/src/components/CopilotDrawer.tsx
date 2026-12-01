@@ -60,27 +60,27 @@ export function CopilotDrawer({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 bg-slate-900/40 z-50 flex justify-end">
-      <div className="bg-white w-full max-w-md h-full shadow-2xl flex flex-col">
-        <div className="px-4 py-3.5 bg-slate-950 text-white flex items-center justify-between">
+    <div className="fixed inset-0 bg-[#2A3037]/45 z-50 flex justify-end">
+      <div className="bg-white w-full max-w-md h-full shadow-2xl flex flex-col border-l border-[#E0D2C0]">
+        <div className="px-4 py-3.5 bg-[#333F48] text-white flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-teal-400" />
+            <Sparkles className="w-4 h-4 text-[#D58A5D]" />
             <div>
-              <div className="text-sm font-semibold">Aquata Ops Copilot</div>
-              <div className="text-[11px] text-slate-400">Live DuckDB Context · Arcesium Intelligence POC</div>
+              <div className="font-serif-bj text-sm font-bold">Aquata Ops Copilot</div>
+              <div className="text-[11px] text-[#E0D2C0]">Live DuckDB Context · Arcesium Intelligence POC</div>
             </div>
           </div>
-          <button onClick={onClose} className="text-slate-400 hover:text-white">
+          <button onClick={onClose} className="text-[#E0D2C0] hover:text-white">
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-3 border-b border-slate-200 flex flex-wrap gap-1.5 bg-slate-50">
+        <div className="p-3 border-b border-[#E0D2C0] flex flex-wrap gap-1.5 bg-[#F7F4EF]">
           {PRESETS.map((p) => (
             <button
               key={p}
               onClick={() => sendPrompt(p)}
-              className="text-[11px] px-2.5 py-1 rounded-full bg-white border border-slate-200 hover:border-teal-500 text-slate-700"
+              className="text-[11px] px-2.5 py-1 rounded-full bg-white border border-[#E0D2C0] hover:border-[#B06C49] text-[#2A3037]"
             >
               {p}
             </button>
@@ -91,21 +91,21 @@ export function CopilotDrawer({
           {messages.map((m, idx) => (
             <div
               key={idx}
-              className={`rounded-xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap ${
+              className={`rounded-md px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap ${
                 m.role === 'user'
-                  ? 'bg-teal-700 text-white ml-8'
-                  : 'bg-slate-100 text-slate-800 mr-4 border border-slate-200'
+                  ? 'bg-[#333F48] text-white ml-8'
+                  : 'bg-[#F7F4EF] text-[#2A3037] mr-4 border border-[#E0D2C0]'
               }`}
             >
               {m.text}
               {m.mode && (
-                <div className="mt-1.5 text-[10px] text-slate-400 uppercase tracking-wider">
+                <div className="mt-1.5 text-[10px] text-[#8C8C8C] uppercase tracking-wider">
                   Engine: {m.mode}
                 </div>
               )}
             </div>
           ))}
-          {loading && <div className="text-xs text-slate-400 italic">Querying live DuckDB operational state...</div>}
+          {loading && <div className="text-xs text-[#8C8C8C] italic">Querying live DuckDB operational state...</div>}
         </div>
 
         <form
@@ -113,18 +113,18 @@ export function CopilotDrawer({
             e.preventDefault();
             sendPrompt(input);
           }}
-          className="p-3 border-t border-slate-200 flex items-center gap-2"
+          className="p-3 border-t border-[#E0D2C0] flex items-center gap-2 bg-white"
         >
           <input
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder="Ask about breaks, P&L, margin, financing..."
-            className="flex-1 text-xs border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:border-teal-500"
+            className="flex-1 text-xs border border-[#E0D2C0] rounded-md px-3 py-2 focus:outline-none focus:border-[#B06C49]"
           />
           <button
             type="submit"
             disabled={loading}
-            className="p-2 bg-teal-700 hover:bg-teal-800 text-white rounded-lg disabled:opacity-50"
+            className="p-2 bg-[#D58A5D] hover:bg-[#c87d50] text-[#2A3037] rounded-md disabled:opacity-50"
           >
             <Send className="w-4 h-4" />
           </button>

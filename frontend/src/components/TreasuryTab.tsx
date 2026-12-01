@@ -108,73 +108,73 @@ export function TreasuryTab({ onOpenCopilot }: { onOpenCopilot: (prompt: string)
     }
   };
 
-  if (!data) return <div className="p-6 text-slate-500 text-sm">Loading Treasury & Margin engine...</div>;
+  if (!data) return <div className="p-6 text-[#5C646B] text-sm">Loading Treasury & Margin engine...</div>;
 
   return (
     <div className="space-y-6">
       {banner && (
-        <div className="bg-emerald-900 text-emerald-50 text-xs px-4 py-2.5 rounded-lg flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
+        <div className="bg-[#333F48] text-[#F7F4EF] border border-[#00883C] text-xs px-4 py-2.5 rounded-md flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-[#00883C] shrink-0" />
           <span>{banner}</span>
         </div>
       )}
 
       {/* Top KPIs */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="text-[11px] uppercase text-slate-500">Annualized Financing Cost</div>
-          <div className="text-2xl font-semibold text-slate-900 tabular-nums mt-1">
+        <div className="bg-white border border-[#E0D2C0] rounded-md p-4">
+          <div className="text-[11px] font-semibold tracking-wider uppercase text-[#5C646B]">Annualized Financing Cost</div>
+          <div className="font-serif-bj text-2xl font-bold text-[#2A3037] tabular-nums mt-1">
             {fmtCompactUsd(data.total_annual_financing_usd)}
           </div>
         </div>
-        <div className="bg-white border border-emerald-200 bg-emerald-50/40 rounded-xl p-4">
-          <div className="text-[11px] uppercase text-emerald-800">Identified PB Optimization Savings</div>
-          <div className="text-2xl font-semibold text-emerald-700 tabular-nums mt-1">
+        <div className="bg-white border border-[#00883C]/40 rounded-md p-4">
+          <div className="text-[11px] font-semibold tracking-wider uppercase text-[#00883C]">Identified PB Optimization Savings</div>
+          <div className="font-serif-bj text-2xl font-bold text-[#00883C] tabular-nums mt-1">
             {fmtUsd(data.total_potential_savings_usd)}/yr
           </div>
         </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="text-[11px] uppercase text-slate-500">Total Margin Required</div>
-          <div className="text-2xl font-semibold text-slate-900 tabular-nums mt-1">
+        <div className="bg-white border border-[#E0D2C0] rounded-md p-4">
+          <div className="text-[11px] font-semibold tracking-wider uppercase text-[#5C646B]">Total Margin Required</div>
+          <div className="font-serif-bj text-2xl font-bold text-[#2A3037] tabular-nums mt-1">
             {fmtCompactUsd(data.total_margin_req_usd)}
           </div>
         </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="text-[11px] uppercase text-slate-500">Total Free Cash Liquidity</div>
-          <div className="text-2xl font-semibold text-slate-900 tabular-nums mt-1">
+        <div className="bg-white border border-[#E0D2C0] rounded-md p-4">
+          <div className="text-[11px] font-semibold tracking-wider uppercase text-[#5C646B]">Total Free Cash Liquidity</div>
+          <div className="font-serif-bj text-2xl font-bold text-[#2A3037] tabular-nums mt-1">
             {fmtCompactUsd(data.total_cash_usd)}
           </div>
         </div>
       </div>
 
       {/* What-If Simulator */}
-      <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
+      <div className="bg-white border border-[#E0D2C0] rounded-md p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-              <Calculator className="w-4 h-4 text-teal-700" />
+            <h2 className="font-serif-bj text-base font-bold text-[#B06C49] flex items-center gap-2">
+              <Calculator className="w-4 h-4 text-[#B06C49]" />
               What-If Margin & Financing Reallocation Simulator
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-[#5C646B]">
               Simulate moving any position across Prime Brokers to compare SOFR spreads, margin haircuts, and annual funding impact.
             </p>
           </div>
           <button
             onClick={() => onOpenCopilot('Where can we save the most on prime broker financing costs right now?')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 rounded-lg"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#EFE8DF] text-[#2A3037] hover:bg-[#E0D2C0] border border-[#E0D2C0] rounded-md"
           >
-            <Sparkles className="w-3.5 h-3.5" />
+            <Sparkles className="w-3.5 h-3.5 text-[#B06C49]" />
             Ask Treasury Copilot
           </button>
         </div>
 
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex-1 min-w-56">
-            <label className="block text-xs font-medium text-slate-600 mb-1">Select Position</label>
+            <label className="block text-xs font-semibold text-[#5C646B] mb-1">Select Position</label>
             <select
               value={simPosId}
               onChange={(e) => setSimPosId(e.target.value)}
-              className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg"
+              className="w-full px-3 py-2 text-xs bg-white border border-[#E0D2C0] rounded-md"
             >
               {positions.map((p) => (
                 <option key={p.position_id} value={p.position_id}>
@@ -184,11 +184,11 @@ export function TreasuryTab({ onOpenCopilot }: { onOpenCopilot: (prompt: string)
             </select>
           </div>
           <div className="w-56">
-            <label className="block text-xs font-medium text-slate-600 mb-1">Target Prime Broker</label>
+            <label className="block text-xs font-semibold text-[#5C646B] mb-1">Target Prime Broker</label>
             <select
               value={simTargetCp}
               onChange={(e) => setSimTargetCp(e.target.value)}
-              className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg"
+              className="w-full px-3 py-2 text-xs bg-white border border-[#E0D2C0] rounded-md"
             >
               {data.agreements.map((a) => (
                 <option key={a.counterparty_id} value={a.counterparty_id}>
@@ -199,14 +199,14 @@ export function TreasuryTab({ onOpenCopilot }: { onOpenCopilot: (prompt: string)
           </div>
           <button
             onClick={() => runSim(simPosId, simTargetCp, false)}
-            className="px-4 py-2 text-xs font-medium bg-slate-900 hover:bg-slate-800 text-white rounded-lg"
+            className="px-4 py-2 text-xs font-semibold bg-[#333F48] hover:bg-[#2A3037] text-white rounded-md"
           >
             Run Simulation
           </button>
           {simResult && simResult.from_counterparty !== simResult.to_counterparty && (
             <button
               onClick={() => runSim(simResult.position_id, simResult.to_counterparty, true)}
-              className="px-4 py-2 text-xs font-medium bg-teal-700 hover:bg-teal-800 text-white rounded-lg"
+              className="px-4 py-2 text-xs font-semibold bg-[#D58A5D] hover:bg-[#c87d50] text-[#2A3037] rounded-md"
             >
               Execute Live Transfer
             </button>
@@ -214,25 +214,25 @@ export function TreasuryTab({ onOpenCopilot }: { onOpenCopilot: (prompt: string)
         </div>
 
         {simResult && (
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 bg-slate-50 border border-slate-200 rounded-lg p-3.5 text-xs">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 bg-[#F7F4EF] border border-[#E0D2C0] rounded-md p-3.5 text-xs">
             <div>
-              <div className="text-slate-500">Route</div>
-              <div className="font-semibold text-slate-900 mt-0.5 flex items-center gap-1">
-                {simResult.from_counterparty} <ArrowRight className="w-3 h-3" /> {simResult.to_counterparty}
+              <div className="text-[#5C646B]">Route</div>
+              <div className="font-semibold text-[#2A3037] mt-0.5 flex items-center gap-1">
+                {simResult.from_counterparty} <ArrowRight className="w-3 h-3 text-[#B06C49]" /> {simResult.to_counterparty}
               </div>
-              <div className="text-[11px] text-slate-500">{simResult.ticker} ({fmtCompactUsd(simResult.market_value_usd)})</div>
+              <div className="text-[11px] text-[#5C646B]">{simResult.ticker} ({fmtCompactUsd(simResult.market_value_usd)})</div>
             </div>
             <div>
-              <div className="text-slate-500">Financing Rate</div>
-              <div className="font-semibold text-slate-900 mt-0.5 tabular-nums">
+              <div className="text-[#5C646B]">Financing Rate</div>
+              <div className="font-semibold text-[#2A3037] mt-0.5 tabular-nums">
                 {simResult.current_bps} bps → {simResult.target_bps} bps
               </div>
             </div>
             <div>
-              <div className="text-slate-500">Annualized Cost Impact</div>
+              <div className="text-[#5C646B]">Annualized Cost Impact</div>
               <div
                 className={`font-semibold mt-0.5 tabular-nums ${
-                  simResult.annual_saving_usd >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                  simResult.annual_saving_usd >= 0 ? 'text-[#00883C]' : 'text-[#DA291C]'
                 }`}
               >
                 {simResult.annual_saving_usd >= 0 ? 'Saves ' : 'Costs '}
@@ -240,10 +240,10 @@ export function TreasuryTab({ onOpenCopilot }: { onOpenCopilot: (prompt: string)
               </div>
             </div>
             <div>
-              <div className="text-slate-500">Margin Release / (Increase)</div>
+              <div className="text-[#5C646B]">Margin Release / (Increase)</div>
               <div
                 className={`font-semibold mt-0.5 tabular-nums ${
-                  simResult.margin_release_usd >= 0 ? 'text-emerald-700' : 'text-amber-700'
+                  simResult.margin_release_usd >= 0 ? 'text-[#00883C]' : 'text-[#B06C49]'
                 }`}
               >
                 {fmtUsd(simResult.margin_release_usd, true)}
@@ -256,56 +256,56 @@ export function TreasuryTab({ onOpenCopilot }: { onOpenCopilot: (prompt: string)
       {/* Counterparty Agreements Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {data.agreements.map((a) => (
-          <div key={a.counterparty_id} className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
+          <div key={a.counterparty_id} className="bg-white border border-[#E0D2C0] rounded-md p-4">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-semibold text-slate-900">{a.counterparty_name}</h3>
-                <p className="text-xs text-slate-500">
+                <h3 className="font-serif-bj text-base font-bold text-[#2A3037]">{a.counterparty_name}</h3>
+                <p className="text-xs text-[#5C646B]">
                   {a.counterparty_id} · {a.agreement_type} · {a.position_count} positions
                 </p>
               </div>
-              <span className="text-xs font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-700 tabular-nums">
+              <span className="text-xs font-semibold px-2 py-0.5 rounded bg-[#EFE8DF] text-[#2A3037] tabular-nums">
                 {a.utilization_pct}% limit used
               </span>
             </div>
             <div className="grid grid-cols-3 gap-3 mt-4 text-xs">
               <div>
-                <div className="text-slate-500">Exposure</div>
-                <div className="font-semibold text-slate-900 tabular-nums">{fmtCompactUsd(a.gross_exposure_usd)}</div>
+                <div className="text-[#5C646B]">Exposure</div>
+                <div className="font-semibold text-[#2A3037] tabular-nums">{fmtCompactUsd(a.gross_exposure_usd)}</div>
               </div>
               <div>
-                <div className="text-slate-500">Margin Req</div>
-                <div className="font-semibold text-slate-900 tabular-nums">{fmtCompactUsd(a.margin_req_usd)}</div>
+                <div className="text-[#5C646B]">Margin Req</div>
+                <div className="font-semibold text-[#2A3037] tabular-nums">{fmtCompactUsd(a.margin_req_usd)}</div>
               </div>
               <div>
-                <div className="text-slate-500">Excess Collateral</div>
+                <div className="text-[#5C646B]">Excess Collateral</div>
                 <div
                   className={`font-semibold tabular-nums ${
-                    a.excess_collateral_usd >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                    a.excess_collateral_usd >= 0 ? 'text-[#00883C]' : 'text-[#DA291C]'
                   }`}
                 >
                   {fmtCompactUsd(a.excess_collateral_usd, true)}
                 </div>
               </div>
             </div>
-            <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 tabular-nums">
+            <div className="mt-3 pt-3 border-t border-[#E0D2C0]/70 flex items-center justify-between text-[11px] text-[#5C646B] tabular-nums">
               <span>
                 Spreads ({a.base_rate_name} +{a.equity_spread_bps}eq / +{a.credit_spread_bps}cr / +{a.deriv_spread_bps}dv bps)
               </span>
-              <span className="font-medium text-slate-700">Cost: {fmtCompactUsd(a.annual_financing_usd)}/yr</span>
+              <span className="font-semibold text-[#2A3037]">Cost: {fmtCompactUsd(a.annual_financing_usd)}/yr</span>
             </div>
           </div>
         ))}
       </div>
 
       {/* Optimization Table */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
-        <div className="px-4 py-3 border-b border-slate-200">
-          <h3 className="text-sm font-semibold text-slate-900">Automated Yield & Financing Optimization Queue</h3>
+      <div className="bg-white border border-[#E0D2C0] rounded-md overflow-hidden">
+        <div className="px-4 py-3 border-b border-[#E0D2C0]">
+          <h3 className="font-serif-bj text-base font-bold text-[#B06C49]">Automated Yield & Financing Optimization Queue</h3>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
-            <thead className="bg-slate-50 text-slate-500 uppercase tracking-wider border-b border-slate-200">
+            <thead className="bg-[#EFE8DF] text-[#333F48] uppercase tracking-wider border-b border-[#E0D2C0]">
               <tr>
                 <th className="px-4 py-2.5 text-left">Position</th>
                 <th className="px-3 py-2.5 text-right">Market Value</th>
@@ -315,20 +315,20 @@ export function TreasuryTab({ onOpenCopilot }: { onOpenCopilot: (prompt: string)
                 <th className="px-3 py-2.5 text-right">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-[#E0D2C0]/60">
               {data.opportunities.map((o) => (
-                <tr key={o.position_id} className="hover:bg-slate-50/80">
-                  <td className="px-4 py-2.5 font-semibold text-slate-900">
-                    {o.ticker} <span className="text-slate-400 font-normal">({o.asset_class})</span>
+                <tr key={o.position_id} className="hover:bg-[#F7F4EF]">
+                  <td className="px-4 py-2.5 font-semibold text-[#2A3037]">
+                    {o.ticker} <span className="text-[#8C8C8C] font-normal">({o.asset_class})</span>
                   </td>
                   <td className="px-3 py-2.5 text-right tabular-nums">{fmtCompactUsd(o.market_value_usd)}</td>
-                  <td className="px-3 py-2.5 font-medium text-slate-700">
+                  <td className="px-3 py-2.5 font-semibold text-[#333F48]">
                     {o.from_counterparty} → {o.to_counterparty}
                   </td>
-                  <td className="px-3 py-2.5 text-right tabular-nums text-emerald-700 font-medium">
+                  <td className="px-3 py-2.5 text-right tabular-nums text-[#00883C] font-semibold">
                     -{o.bps_saving} bps ({o.current_bps} → {o.target_bps})
                   </td>
-                  <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-emerald-700">
+                  <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-[#00883C]">
                     {fmtUsd(o.annual_saving_usd)}/yr
                   </td>
                   <td className="px-3 py-2.5 text-right">
@@ -338,7 +338,7 @@ export function TreasuryTab({ onOpenCopilot }: { onOpenCopilot: (prompt: string)
                         setSimTargetCp(o.to_counterparty);
                         runSim(o.position_id, o.to_counterparty, true);
                       }}
-                      className="px-2.5 py-1 text-xs font-medium bg-teal-50 text-teal-800 hover:bg-teal-100 border border-teal-200 rounded-md"
+                      className="px-2.5 py-1 text-xs font-semibold bg-[#D58A5D] hover:bg-[#c87d50] text-[#2A3037] rounded-md"
                     >
                       Apply Transfer
                     </button>
@@ -347,7 +347,7 @@ export function TreasuryTab({ onOpenCopilot }: { onOpenCopilot: (prompt: string)
               ))}
               {data.opportunities.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="px-4 py-6 text-center text-slate-500">
+                  <td colSpan={6} className="px-4 py-6 text-center text-[#5C646B]">
                     All prime broker positions are optimally financed.
                   </td>
                 </tr>
