@@ -4,3 +4,6 @@ backend/data/*.duckdb*
 frontend/node_modules/
 frontend/dist/
 .DS_Store
+backend/exports/
+**/__pycache__/
+.pytest_cache/
