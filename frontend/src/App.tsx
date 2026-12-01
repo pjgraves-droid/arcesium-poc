@@ -5,6 +5,7 @@ import {
   GitCompareArrows,
   Landmark,
   Database,
+  Plug,
   Sparkles,
   Activity,
 } from 'lucide-react';
@@ -13,9 +14,10 @@ import { DataStackTab } from './components/DataStackTab';
 import { ReconciliationTab } from './components/ReconciliationTab';
 import { TreasuryTab } from './components/TreasuryTab';
 import { AquataTab } from './components/AquataTab';
+import { ApiConnectionsTab } from './components/ApiConnectionsTab';
 import { CopilotDrawer } from './components/CopilotDrawer';
 
-type TabId = 'overview' | 'datastack' | 'reconciliations' | 'treasury' | 'aquata';
+type TabId = 'overview' | 'datastack' | 'reconciliations' | 'treasury' | 'aquata' | 'connections';
 
 const NAV_ITEMS: Array<{ id: TabId; label: string; group: string; icon: typeof LayoutDashboard }> = [
   { id: 'overview', label: 'Command Center', group: 'OPTERRA OPERATIONS', icon: LayoutDashboard },
@@ -23,6 +25,7 @@ const NAV_ITEMS: Array<{ id: TabId; label: string; group: string; icon: typeof L
   { id: 'reconciliations', label: 'Reconciliations', group: 'OPTERRA OPERATIONS', icon: GitCompareArrows },
   { id: 'treasury', label: 'Treasury & Margin', group: 'OPTERRA OPERATIONS', icon: Landmark },
   { id: 'aquata', label: 'Aquata SQL & Catalog', group: 'AQUATA DATA PLATFORM', icon: Database },
+  { id: 'connections', label: 'API Connections', group: 'AQUATA DATA PLATFORM', icon: Plug },
 ];
 
 const TITLES: Record<TabId, { title: string; subtitle: string }> = {
@@ -45,6 +48,10 @@ const TITLES: Record<TabId, { title: string; subtitle: string }> = {
   aquata: {
     title: 'Aquata Data Platform & DuckDB Workbench',
     subtitle: 'Governed financial data catalog, lineage metadata, and sub-5ms analytical SQL querying',
+  },
+  connections: {
+    title: 'External API Connections & Data Feeds',
+    subtitle: 'Publicly documented REST connectors for Confluence, Snowflake, S&P Global Market Intelligence, Bloomberg, FactSet, and AWS',
   },
 };
 
@@ -163,6 +170,7 @@ export default function App() {
           {tab === 'reconciliations' && <ReconciliationTab onOpenCopilot={(p) => openCopilotWith(p)} />}
           {tab === 'treasury' && <TreasuryTab onOpenCopilot={(p) => openCopilotWith(p)} />}
           {tab === 'aquata' && <AquataTab />}
+          {tab === 'connections' && <ApiConnectionsTab />}
         </main>
       </div>
 
