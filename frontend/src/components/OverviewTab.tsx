@@ -185,7 +185,7 @@ export function OverviewTab({ onNavigate }: { onNavigate: (tab: string) => void 
                   formatter={(value: unknown) => [fmtUsd(Number(value)), 'Market Value']}
                   contentStyle={{ borderRadius: 8, borderColor: '#e2e8f0', fontSize: 12 }}
                 />
-                <Bar dataKey="market_value_usd" radius={[6, 6, 0, 0]} maxBarSize={68}>
+                <Bar dataKey="market_value_usd" radius={[6, 6, 0, 0]} maxBarSize={68} isAnimationActive={false}>
                   {data.asset_breakdown.map((_, idx) => (
                     <Cell key={idx} fill={barColors[idx % barColors.length]} />
                   ))}
