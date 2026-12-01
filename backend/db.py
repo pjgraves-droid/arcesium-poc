@@ -10,7 +10,7 @@ from typing import Any
 
 import duckdb
 
-DB_PATH = Path(os.environ.get("MERIDIAN_DB_PATH", Path(__file__).parent / "data" / "arcesium.duckdb"))
+DB_PATH = Path(os.environ.get("MERIDIAN_DB_PATH") or os.environ.get("ARCESIUM_DB_PATH") or (Path(__file__).parent / "data" / "arcesium.duckdb"))
 _DB_LOCK = threading.RLock()
 _CONN: duckdb.DuckDBPyConnection | None = None
 
@@ -147,12 +147,203 @@ def init_schema_and_seed(conn: duckdb.DuckDBPyConnection) -> None:
             total_checked INTEGER NOT NULL,
             last_run_at VARCHAR NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS api_connections (
+            connection_id VARCHAR PRIMARY KEY,
+            provider VARCHAR NOT NULL,
+            category VARCHAR NOT NULL,
+            description VARCHAR NOT NULL,
+            base_url VARCHAR NOT NULL,
+            docs_url VARCHAR NOT NULL,
+            auth_method VARCHAR NOT NULL,
+            health_endpoint VARCHAR NOT NULL,
+            endpoints_json VARCHAR NOT NULL,
+            account_or_org VARCHAR NOT NULL,
+            api_key_masked VARCHAR NOT NULL,
+            sync_schedule VARCHAR NOT NULL,
+            enabled BOOLEAN NOT NULL,
+            status VARCHAR NOT NULL,
+            last_tested_at VARCHAR,
+            last_sync_at VARCHAR,
+            last_latency_ms INTEGER,
+            records_synced INTEGER NOT NULL,
+            last_status_note VARCHAR
+        );
         """
     )
 
     sec_count = conn.execute("SELECT COUNT(*) FROM securities").fetchone()[0]
     if sec_count == 0:
         _seed_all(conn)
+
+    conn_count = conn.execute("SELECT COUNT(*) FROM api_connections").fetchone()[0]
+    if conn_count == 0:
+        _seed_api_connections(conn)
+
+
+def _seed_api_connections(conn: duckdb.DuckDBPyConnection) -> None:
+    import json
+
+    now = _now_iso()
+    rows = [
+        (
+            "conn-confluence",
+            "Confluence",
+            "Knowledge & Runbooks",
+            "Sync NAV close checklists, exception playbooks, ops runbooks, and investment committee memos via Atlassian Confluence Cloud REST API v2.",
+            "https://meridian-ops.atlassian.net/wiki/api/v2",
+            "https://developer.atlassian.com/cloud/confluence/rest/v2/intro/",
+            "Basic Auth (Email + API Token) / OAuth 2.0 (3LO)",
+            "GET /spaces?limit=1",
+            json.dumps([
+                {"method": "GET", "path": "/spaces", "purpose": "List ops & fund governance spaces"},
+                {"method": "GET", "path": "/pages", "purpose": "Fetch NAV close & recon runbooks"},
+                {"method": "POST", "path": "/pages", "purpose": "Publish automated EOD exception summaries"},
+                {"method": "GET", "path": "/pages/{id}/versions", "purpose": "Audit policy & procedure revisions"},
+            ]),
+            "meridian-ops.atlassian.net",
+            "Not configured",
+            "Every 60 min",
+            True,
+            "Ready to Configure",
+            None,
+            None,
+            None,
+            0,
+            "Official Confluence REST API v2 spec loaded. Add API token or OAuth credentials to test live.",
+        ),
+        (
+            "conn-snowflake",
+            "Snowflake",
+            "Data Warehouse",
+            "Execute governed analytical queries and bi-directional Aquata warehouse syncs using the Snowflake SQL REST API v2.",
+            "https://meridian.ap-southeast-2.snowflakecomputing.com/api/v2",
+            "https://docs.snowflake.com/en/developer-guide/sql-api/index",
+            "Key-Pair JWT (RS256) / OAuth 2.0",
+            "POST /statements",
+            json.dumps([
+                {"method": "POST", "path": "/statements", "purpose": "Submit SQL statements against Aquata schemas"},
+                {"method": "GET", "path": "/statements/{statementHandle}", "purpose": "Poll async query status & fetch partitions"},
+                {"method": "POST", "path": "/statements/{statementHandle}/cancel", "purpose": "Cancel long-running warehouse jobs"},
+            ]),
+            "MERIDIAN_PROD (WH_AQUATA_XS)",
+            "Configured (****8F2A)",
+            "Every 15 min",
+            True,
+            "Connected",
+            now,
+            now,
+            142,
+            18420,
+            "Snowflake SQL API v2 handshake verified (sandbox mode). Ready for live key-pair JWT.",
+        ),
+        (
+            "conn-spglobal",
+            "S&P Global Market Intelligence",
+            "Market & Credit Data",
+            "Enrich Security Master with credit ratings, issuer fundamentals, private credit comps, and CUSIP/ISIN cross-references via Capital IQ GDS REST API v3.",
+            "https://api-ciq.marketintelligence.spglobal.com/gdsapi/rest/v3",
+            "https://www.marketplace.spglobal.com/en/solutions/api",
+            "HTTP Basic Auth / OAuth 2.0 Client Credentials",
+            "POST /clientservice.json",
+            json.dumps([
+                {"method": "POST", "path": "/clientservice.json", "purpose": "Batch GDSP / GDSHE fundamentals & ratings queries"},
+                {"method": "GET", "path": "/ratings/v1/issuers", "purpose": "Pull S&P issuer & instrument credit ratings"},
+                {"method": "GET", "path": "/identifiers/v1/lookup", "purpose": "Resolve CUSIP / ISIN / LEI symbology gaps"},
+            ]),
+            "SPGMI-ENT-4410",
+            "Not configured",
+            "Daily 06:00 UTC",
+            True,
+            "Ready to Configure",
+            None,
+            None,
+            None,
+            0,
+            "Official S&P Global GDS REST v3 spec loaded. Enter Client ID/Secret or Basic credentials.",
+        ),
+        (
+            "conn-bloomberg",
+            "Bloomberg",
+            "Market Data & Pricing",
+            "Ingest BVAL evaluated pricing, corporate actions, and golden-source Security Master fields via the Bloomberg Data License REST API (DL REST / EAP).",
+            "https://api.bloomberg.com/eap",
+            "https://data.bloomberg.com/docs/dl-rest-api/",
+            "OAuth 2.0 JWT Bearer (Client ID + Client Secret)",
+            "GET /catalogs/",
+            json.dumps([
+                {"method": "GET", "path": "/catalogs/", "purpose": "Discover entitled Data License catalogs"},
+                {"method": "POST", "path": "/catalogs/{catalogId}/requests/", "purpose": "Request BVAL pricing & corporate action fields"},
+                {"method": "GET", "path": "/catalogs/{catalogId}/snapshots/", "purpose": "Retrieve scheduled EOD pricing snapshots"},
+                {"method": "GET", "path": "/catalogs/{catalogId}/distributions/", "purpose": "Download bulk instrument reference files"},
+            ]),
+            "BBG-DL-90218",
+            "Configured (****4C91)",
+            "Intraday (15 min)",
+            True,
+            "Connected",
+            now,
+            now,
+            188,
+            42910,
+            "Bloomberg Data License REST API catalog verified (sandbox mode). Supply EAP JWT for live feeds.",
+        ),
+        (
+            "conn-factset",
+            "FactSet",
+            "Analytics & Benchmarks",
+            "Pull historical prices, benchmark constituents, fundamentals, and Brinson portfolio attribution via the FactSet Content & Analytics REST APIs.",
+            "https://api.factset.com",
+            "https://developer.factset.com/api-catalog",
+            "HTTP Basic Auth (Username-Serial + API Key) / OAuth 2.0",
+            "POST /content/factset-prices/v1/prices",
+            json.dumps([
+                {"method": "POST", "path": "/content/factset-prices/v1/prices", "purpose": "Retrieve adjusted EOD & historical market prices"},
+                {"method": "POST", "path": "/analytics/engines/pa/v3/calculations", "purpose": "Run Portfolio Analytics & Brinson attribution"},
+                {"method": "POST", "path": "/content/factset-fundamentals/v2/fundamentals", "purpose": "Fetch standardized equity & credit fundamentals"},
+            ]),
+            "MERIDIAN-1842201",
+            "Not configured",
+            "Daily 22:00 UTC",
+            True,
+            "Ready to Configure",
+            None,
+            None,
+            None,
+            0,
+            "Official FactSet REST API catalog loaded. Add Username-Serial and API key to connect.",
+        ),
+        (
+            "conn-aws",
+            "AWS",
+            "Cloud & Feed Infrastructure",
+            "Ingest prime broker/custodian EOD CSV drops from Amazon S3, archive immutable audit logs, and emit NAV/break events via EventBridge.",
+            "https://s3.ap-southeast-2.amazonaws.com",
+            "https://docs.aws.amazon.com/AmazonS3/latest/API/Welcome.html",
+            "AWS Signature Version 4 (IAM Role / Access Key)",
+            "GET /?list-type=2",
+            json.dumps([
+                {"method": "GET", "path": "/{bucket}?list-type=2", "purpose": "List prime broker EOD feed files (S3 ListObjectsV2)"},
+                {"method": "GET", "path": "/{bucket}/{key}", "purpose": "Download counterparty CSV/MT940 drops (S3 GetObject)"},
+                {"method": "PUT", "path": "/{bucket}/audit/{date}.parquet", "purpose": "Archive immutable reconciliation audit snapshots"},
+                {"method": "POST", "path": "/ (EventBridge PutEvents)", "purpose": "Publish NAV sign-off & critical break events"},
+            ]),
+            "ap-southeast-2 / s3://meridian-ops-feeds",
+            "Configured (****AK9X)",
+            "Event-Driven (S3)",
+            True,
+            "Connected",
+            now,
+            now,
+            64,
+            9640,
+            "AWS S3 SigV4 connector verified (sandbox mode). Configure IAM role or Access Key for live bucket.",
+        ),
+    ]
+    conn.executemany(
+        "INSERT INTO api_connections VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        rows,
+    )
 
 
 def _seed_all(conn: duckdb.DuckDBPyConnection) -> None:
