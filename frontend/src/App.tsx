@@ -117,7 +117,14 @@ export default function App() {
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
               DuckDB Engine Live
             </span>
-            <span>As-of 2026-12-01</span>
+            <a
+              href="https://devin-gtm.devinenterprise.com/sessions/c0c14a0d957340b09b046505490c4d44"
+              target="_blank"
+              rel="noreferrer"
+              className="text-slate-400 hover:text-teal-300 underline underline-offset-2"
+            >
+              Request changes
+            </a>
           </div>
         </div>
       </aside>
