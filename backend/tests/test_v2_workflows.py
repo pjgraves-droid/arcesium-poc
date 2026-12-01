@@ -102,6 +102,17 @@ def test_period_lock_override_requires_second_approver(client):
     assert cl["periods"][0]["status"] == "Locked"
 
 
+def test_locked_period_rejects_backdated_corporate_action(client):
+    from v2.core import x
+    x("UPDATE v2_ca_events SET status = 'Announced' WHERE ca_id = 'CA-0003'")
+    r = client.post("/api/v2/corporate-actions/CA-0003/process", headers=h("m.chen"))
+    assert r.status_code == 409 and "locked period" in r.text
+
+
+def test_read_only_persona_cannot_reset_demo(client):
+    assert client.post("/api/v2/admin/reset", headers=h("j.wright")).status_code == 403
+
+
 def test_audit_chain_and_tamper_detection(client):
     assert client.post("/api/v2/audit/verify", headers=h("r.alvarez"), json={}).json()["valid"]
     assert not client.post("/api/v2/audit/verify", headers=h("r.alvarez"), json={"simulate_tamper_seq": 2}).json()["valid"]
