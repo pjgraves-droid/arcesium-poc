@@ -9,7 +9,7 @@ type Doc = { doc_id: string; doc_type: string; filename: string; uploaded_by: st
 type Extract = { doc_id: string; doc_type: string; fields: Record<string, unknown>; confidence: Record<string, number>; mode: string; target: string };
 
 export function AIStudio() {
-  const { askCopilot } = useApp();
+  const { askCopilot, userId } = useApp();
   const [tab, setTab] = useState<'breaks' | 'docs' | 'audit'>('breaks');
   const sug = useGet<Sug[]>(tab === 'breaks' ? 'ai/break-suggestions' : null);
   const docs = useGet<{ documents: Doc[]; samples: Record<string, { filename: string; text: string }> }>(tab === 'docs' ? 'ai/documents' : null);
@@ -70,8 +70,9 @@ export function AIStudio() {
                     <Pill tone={(ext.confidence[k] ?? 0) >= 85 ? 'ok' : (ext.confidence[k] ?? 0) >= 70 ? 'warn' : 'bad'}>{`${ext.confidence[k] ?? 0}%`}</Pill>
                   </div>))}
                 <Btn busy={busy === 'ap'} onClick={() => run('ap', () => post(`ai/documents/${ext.doc_id}/approve`, { fields }), `Approved — written to ${ext.target}`).then(() => setExt(null))}>Approve & write to {ext.target}</Btn>
+                <Note>Four-eyes: a second person with the target permission (Treasury for CSA / margin, Fund Controller for capital calls / confirms) approves from the document list.</Note>
               </div>)}
-            <div className="mt-4"><Table rows={docs.data.documents} rowKey={(d) => d.doc_id} cols={[{ key: 'doc_id', label: 'Doc', render: (d) => <b>{d.doc_id}</b> }, { key: 'filename', label: 'File' }, { key: 'doc_type', label: 'Type' }, { key: 'uploaded_by', label: 'By' }, { key: 's', label: '', render: (d) => <Pill>{d.status}</Pill> }]} /></div>
+            <div className="mt-4"><Table rows={docs.data.documents} rowKey={(d) => d.doc_id} cols={[{ key: 'doc_id', label: 'Doc', render: (d) => <b>{d.doc_id}</b> }, { key: 'filename', label: 'File' }, { key: 'doc_type', label: 'Type' }, { key: 'uploaded_by', label: 'By' }, { key: 's', label: '', render: (d) => d.status === 'Pending Review' && d.uploaded_by !== userId ? <Btn small busy={busy === d.doc_id} onClick={() => run(d.doc_id, () => post(`ai/documents/${d.doc_id}/approve`, { fields: d.extracted }), `${d.doc_id} approved — written to ${d.target}`)}>Approve</Btn> : <Pill>{d.status}</Pill> }]} /></div>
           </Card>
         </div>))}
       {tab === 'audit' && (!aud.data ? <Loading /> : (

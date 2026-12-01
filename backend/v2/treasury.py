@@ -1,8 +1,10 @@
 """Treasury: cash ladder & sweeps, margin replication & calls, collateral optimisation, securities finance, payments, FX hedging."""
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from datetime import date
+from xml.sax.saxutils import escape, quoteattr
 from typing import Any
 
 from fastapi import HTTPException
@@ -20,29 +22,34 @@ CARRY_COST_BPS = {"Cash (USD)": 432, "US Treasuries": 18, "G10 Sovereign (non-US
 def cash_ladder(funds: list[str], horizon: int = 10) -> dict[str, Any]:
     days = [add_bdays(AS_OF, i) for i in range(horizon + 1)]
     flows: list[dict[str, Any]] = []
+    # NAV cash is trade-date; the ladder runs on a settlement basis, so unsettled trade cash is added back to opening
+    unsettled: dict[str, float] = defaultdict(float)
     for t in A.trades():
-        if t["fund"] in funds and t["settle_status"] in ("Pending", "Failed") and t["settle_date"] >= AS_OF or (t["fund"] in funds and t["trade_date"] == AS_OF):
+        if t["fund"] in funds and t["trade_date"] <= AS_OF and t["settle_status"] in ("Pending", "Failed"):
             amt = -A.signed_qty(t) * t["price"] * t["fx_rate"] - t["commission"]
+            unsettled[t["fund"]] += amt
             d = max(t["settle_date"], AS_OF) if t["settle_status"] != "Failed" else add_bdays(AS_OF, 1)
             flows.append({"date": d, "fund": t["fund"], "type": "Trade settlement", "ref": t["trade_id"], "amount_usd": amt})
-    for c in q("SELECT * FROM v2_capital_activity WHERE effective_date >= ?", [AS_OF]):
+    for c in q("SELECT * FROM v2_capital_activity WHERE effective_date > ?", [AS_OF]):
         if c["fund"] in funds:
             flows.append({"date": c["effective_date"], "fund": c["fund"], "type": c["activity_type"], "ref": c["activity_id"], "amount_usd": c["amount_usd"]})
-    for ev in q("SELECT * FROM v2_ca_events WHERE pay_date >= ? AND event_type IN ('Cash Dividend','Coupon','Tender Offer')", [AS_OF]):
+    for ev in q("SELECT * FROM v2_ca_events WHERE pay_date >= ? AND event_type IN ('Cash Dividend','Coupon') "
+                "OR (pay_date >= ? AND event_type = 'Tender Offer' AND status <> 'Processed')", [AS_OF, AS_OF]):
         from .posttrade import entitlements
         for e in entitlements(ev["ca_id"]):
             if e["fund"] in funds and e["net_usd"]:
                 flows.append({"date": ev["pay_date"], "fund": e["fund"], "type": f"CA: {ev['event_type']}", "ref": ev["ca_id"], "amount_usd": e["net_usd"]})
-    for d in q("SELECT d.*, p.fund FROM v2_deriv_events d JOIN positions p USING (sec_id) WHERE event_date >= ? AND d.status = 'Upcoming'", [AS_OF]):
+    for d in q("SELECT d.*, p.fund FROM v2_deriv_events d JOIN positions p USING (sec_id) WHERE event_date >= ? AND d.status IN ('Upcoming', 'Processed')", [AS_OF]):
         if d["fund"] in funds and d["est_cashflow_usd"]:
             flows.append({"date": d["event_date"], "fund": d["fund"], "type": f"OTC: {d['event_type']}", "ref": d["event_id"], "amount_usd": d["est_cashflow_usd"]})
     for m in q("SELECT * FROM v2_margin_calls WHERE status IN ('Agreed', 'Open')"):
         flows.append({"date": add_bdays(AS_OF, 1), "fund": "Meridian Multi-Strat LP", "type": "Margin call", "ref": m["call_id"],
                       "amount_usd": -m["amount_usd"] if m["direction"] == "Pay" else m["amount_usd"]})
-    for p in q("SELECT * FROM v2_payments WHERE status IN ('Draft','Pending Approval','Approved')"):
+    # released payments stay projected until their value date; rejected ones drop out
+    for p in q("SELECT * FROM v2_payments WHERE status IN ('Draft','Pending Approval','Approved','Released') AND value_date >= ?", [AS_OF]):
         if p["fund"] in funds:
             flows.append({"date": p["value_date"], "fund": p["fund"], "type": "Payment", "ref": p["payment_id"], "amount_usd": -p["amount"]})
-    opening = {f: (A.nav_on(f, AS_OF) or {}).get("cash", 0.0) for f in funds}
+    opening = {f: (A.nav_on(f, AS_OF) or {}).get("cash", 0.0) - unsettled[f] for f in funds}
     ladder, bal = [], sum(opening.values())
     for i, d in enumerate(days):
         lo = days[i - 1] if i else date(1900, 1, 1)
@@ -78,7 +85,7 @@ def request_sweep(amount: float, fund: str, user: dict[str, Any]) -> dict[str, A
 
 def margin_replication() -> list[dict[str, Any]]:
     ag = {a["counterparty_id"]: a for a in q("SELECT * FROM treasury_agreements")}
-    stm = {s["counterparty_id"]: s for s in q("SELECT * FROM v2_margin_statements")}
+    stm = {s["counterparty_id"]: s for s in q("SELECT * FROM v2_margin_statements ORDER BY stmt_date")}
     pos = A.positions(AS_OF)
     out = []
     for cp, a in ag.items():
@@ -221,9 +228,21 @@ def payments() -> list[dict[str, Any]]:
     return q("SELECT * FROM v2_payments ORDER BY created_at DESC")
 
 
+def _validate_payment(body: dict[str, Any]) -> None:
+    if not re.fullmatch(r"[A-Z]{3}", str(body.get("currency", "USD"))):
+        raise HTTPException(400, "Currency must be an ISO 4217 code")
+    if body.get("beneficiary_bic") and not re.fullmatch(r"[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?", str(body["beneficiary_bic"])):
+        raise HTTPException(400, "Invalid BIC")
+    if body.get("account") and not re.fullmatch(r"[A-Za-z0-9 \-]{1,34}", str(body["account"])):
+        raise HTTPException(400, "Account must be alphanumeric (max 34)")
+    if float(body.get("amount") or 0) <= 0:
+        raise HTTPException(400, "Amount must be positive")
+
+
 def create_payment(body: dict[str, Any], user: dict[str, Any]) -> dict[str, Any]:
     from .core import require
     require(user, "payment.request")
+    _validate_payment(body)
     pid = next_id("v2_payments", "payment_id", "PAY-", 4)
     x("INSERT INTO v2_payments VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
       [pid, body["fund"], body["beneficiary"], body.get("beneficiary_bic", ""), body.get("account", ""), float(body["amount"]),
@@ -252,10 +271,19 @@ def payment_release_handler(payload: dict[str, Any], user: dict[str, Any]) -> st
     return f"Released {p['currency']} {p['amount']:,.2f} via SWIFT pain.001"
 
 
+def payment_reject_handler(payload: dict[str, Any], user: dict[str, Any]) -> str:
+    x("UPDATE v2_payments SET status = 'Rejected', approved_by = ? WHERE payment_id = ?", [user["user_id"], payload["payment_id"]])
+    return f"Payment {payload['payment_id']} rejected"
+
+
 def pain001(payment_id: str) -> str:
     p = q1("SELECT * FROM v2_payments WHERE payment_id = ?", [payment_id])
     if not p:
         raise HTTPException(404, "Payment not found")
+    if p["status"] != "Released":
+        raise HTTPException(409, f"pain.001 is only generated for released payments (status: {p['status']})")
+    p = {k: escape(str(v)) if isinstance(v, str) else v for k, v in p.items()}
+    ccy = quoteattr(p["currency"])
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <Document xmlns="urn:iso:std:iso:20022:tech:xsd:pain.001.001.09">
   <CstmrCdtTrfInitn>
@@ -264,7 +292,7 @@ def pain001(payment_id: str) -> str:
     <PmtInf><PmtInfId>{p['payment_id']}</PmtInfId><PmtMtd>TRF</PmtMtd><ReqdExctnDt><Dt>{p['value_date']}</Dt></ReqdExctnDt>
       <Dbtr><Nm>{p['fund']}</Nm></Dbtr>
       <CdtTrfTxInf><PmtId><EndToEndId>{p['payment_id']}</EndToEndId></PmtId>
-        <Amt><InstdAmt Ccy="{p['currency']}">{p['amount']:.2f}</InstdAmt></Amt>
+        <Amt><InstdAmt Ccy={ccy}>{p['amount']:.2f}</InstdAmt></Amt>
         <CdtrAgt><FinInstnId><BICFI>{p['beneficiary_bic']}</BICFI></FinInstnId></CdtrAgt>
         <Cdtr><Nm>{p['beneficiary']}</Nm></Cdtr><CdtrAcct><Id><Othr><Id>{p['account']}</Id></Othr></Id></CdtrAcct>
         <RmtInf><Ustrd>{p['purpose']}</Ustrd></RmtInf></CdtTrfTxInf>

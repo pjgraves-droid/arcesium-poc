@@ -9,7 +9,9 @@ import time
 from collections import Counter, defaultdict
 from typing import Any
 
-from .core import AS_OF, audit, next_id, now_iso, q, q1, rnd, x
+from fastapi import HTTPException
+
+from .core import AS_OF, assert_sandboxed_sql, audit, require, next_id, now_iso, q, q1, rnd, x
 
 MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-4-5")
 FIXES = {
@@ -96,6 +98,10 @@ def tool_sql(sql: str) -> dict[str, Any]:
     s = sql.strip().rstrip(";")
     if not re.match(r"^(select|with)\b", s, re.I) or READONLY.search(s) or ";" in s:
         return {"error": "Only single read-only SELECT statements are allowed"}
+    try:
+        assert_sandboxed_sql(s)
+    except HTTPException as e:
+        return {"error": e.detail}
     try:
         rows = q(f"SELECT * FROM ({s}) t LIMIT 50")
         return {"sql": s, "rows": [{k: (v if isinstance(v, (int, float, str, type(None))) else str(v)) for k, v in r.items()} for r in rows]}
@@ -246,8 +252,9 @@ def copilot(question: str, user: dict[str, Any]) -> dict[str, Any]:
             "citations": cites, "ai_audit_id": aid, "latency_ms": lat}
 
 
-def ai_audit(limit: int = 100) -> list[dict[str, Any]]:
-    rows = q(f"SELECT * FROM v2_ai_audit ORDER BY ts DESC LIMIT {int(limit)}")
+def ai_audit(user_id: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
+    where, params = ("WHERE user_id = ?", [user_id]) if user_id else ("", [])
+    rows = q(f"SELECT * FROM v2_ai_audit {where} ORDER BY ts DESC LIMIT {int(limit)}", params)
     for r in rows:
         r["tools"] = json.loads(r["tools"] or "[]")
     return rows
@@ -334,6 +341,13 @@ def extract(filename: str, text: str, user: dict[str, Any]) -> dict[str, Any]:
 
 def approve_doc(doc_id: str, fields: dict[str, Any], user: dict[str, Any]) -> dict[str, Any]:
     d = q1("SELECT * FROM v2_documents WHERE doc_id = ?", [doc_id])
+    if not d:
+        raise HTTPException(404, "Document not found")
+    if d["status"] != "Pending Review":
+        raise HTTPException(409, f"Document already {d['status']}")
+    require(user, DOC_APPROVE_PERM[d["doc_type"]])
+    if d["uploaded_by"] == user["user_id"]:
+        raise HTTPException(403, "Four-eyes control: the person who extracted a document cannot approve it")
     applied = ""
     if d["doc_type"] == "csa":
         cp = "GS-PB" if "Goldman" in (fields.get("counterparty") or "") else "MS-PB"
@@ -342,21 +356,75 @@ def approve_doc(doc_id: str, fields: dict[str, Any], user: dict[str, Any]) -> di
            fields.get("notification_time"), f"Extracted {doc_id}", cp])
         applied = f"CSA terms updated for {cp}"
     elif d["doc_type"] == "capital_call":
-        inv = q1("SELECT investor_id FROM v2_investors WHERE name = ? AND fund = 'Meridian Private Credit I'", [fields.get("investor")])
-        if inv:
-            aid = next_id("v2_capital_activity", "activity_id", "CAP-", 4)
-            x("INSERT INTO v2_capital_activity VALUES (?,?,?,?,?,?,?,?)", [aid, inv["investor_id"], "Meridian Private Credit I", "Capital Call",
-                                                                            __import__("datetime").date(2026, 12, 15), float(fields.get("call_amount_usd") or 0), "Pending", fields.get("purpose")])
-            applied = f"Capital call {aid} booked (pending)"
+        applied = _apply_capital_call(fields)
+    elif d["doc_type"] == "margin":
+        applied = _apply_margin_statement(d, fields, doc_id)
     else:
-        applied = "Matched to existing record"
+        applied = _apply_confirm(fields, user)
     x("UPDATE v2_documents SET extracted = ?, status = 'Approved' WHERE doc_id = ?", [json.dumps(fields), doc_id])
     audit(user["name"], "DOC_APPROVED", "document", doc_id, {"applied": applied})
     return {"doc_id": doc_id, "applied": applied}
 
 
-def documents() -> list[dict[str, Any]]:
-    rows = q("SELECT * FROM v2_documents ORDER BY uploaded_at DESC")
+DOC_APPROVE_PERM = {"csa": "collateral.act", "capital_call": "nav.close", "margin": "margin.act", "confirm": "recon.act"}
+
+
+def _num(v: Any) -> float:
+    return float(str(v).replace(",", "")) if v not in (None, "") else 0.0
+
+
+def _date(v: Any, fmts: tuple[str, ...]) -> Any:
+    from datetime import datetime as _dt
+    for f in fmts:
+        try:
+            return _dt.strptime(str(v).strip(), f).date()
+        except ValueError:
+            continue
+    raise HTTPException(400, f"Unrecognised date '{v}'")
+
+
+def _apply_capital_call(fields: dict[str, Any]) -> str:
+    from .dataplat import private_markets
+    lp = next((l_ for l_ in private_markets()["lps"] if l_["name"] == fields.get("investor")), None)
+    if not lp:
+        raise HTTPException(409, f"No Private Credit I investor named '{fields.get('investor')}'")
+    amt = _num(fields.get("call_amount_usd"))
+    if amt <= 0 or amt > lp["unfunded_usd"]:
+        raise HTTPException(409, f"Call of {amt:,.0f} exceeds {lp['name']}'s unfunded commitment ({lp['unfunded_usd']:,.0f})")
+    pct = fields.get("pct_of_commitment")
+    if pct not in (None, "") and abs(amt / lp["commitment_usd"] * 100 - _num(pct)) > 0.05:
+        raise HTTPException(409, "Call amount is inconsistent with the stated percentage of commitment")
+    aid = next_id("v2_capital_activity", "activity_id", "CAP-", 4)
+    x("INSERT INTO v2_capital_activity VALUES (?,?,?,?,?,?,?,?)", [aid, lp["investor_id"], "Meridian Private Credit I", "Capital Call",
+                                                                    _date(fields.get("due_date"), ("%d %B %Y", "%Y-%m-%d", "%d-%b-%Y")), amt, "Pending", fields.get("purpose")])
+    return f"Capital call {aid} booked (pending)"
+
+
+def _apply_margin_statement(d: dict[str, Any], fields: dict[str, Any], doc_id: str) -> str:
+    src = f"{d['filename']} {fields.get('account') or ''}".upper()
+    cp = "MS-PB" if ("MORGAN" in src or src.startswith("MS")) else "GS-PB"
+    m = re.search(r"USD\s*([\d,.]+)", str(fields.get("add_ons") or ""))
+    x("INSERT INTO v2_margin_statements VALUES (?,?,?,?,?)",
+      [cp, _date(fields.get("statement_date"), ("%d-%b-%Y", "%Y-%m-%d", "%d %B %Y")), _num(fields.get("requirement_usd")),
+       _num(m.group(1)) if m else 0.0, f"Extracted {doc_id}"])
+    return f"{cp} margin statement loaded for replication"
+
+
+def _apply_confirm(fields: dict[str, Any], user: dict[str, Any]) -> str:
+    notional = _num(fields.get("notional_usd"))
+    cp = "GS-PB" if "GOLDMAN" in str(fields.get("counterparty") or "").upper() else "MS-PB"
+    cands = q("""SELECT trade_id, fund, ABS(quantity * price * fx_rate) AS n FROM v2_trades
+        WHERE counterparty_id = ? AND status = 'Active' AND fund IN (SELECT UNNEST(?))""", [cp, user["funds"]])
+    t = min((c for c in cands if notional and abs(c["n"] - notional) <= notional * 0.01), key=lambda c: abs(c["n"] - notional), default=None)
+    if not t:
+        raise HTTPException(409, f"No booked {cp} trade matches notional {notional:,.0f} – confirm left unmatched")
+    x("UPDATE v2_trades SET confirm_status = 'Matched' WHERE trade_id = ?", [t["trade_id"]])
+    return f"Confirm matched to {t['trade_id']}"
+
+
+def documents(user_id: str | None = None) -> list[dict[str, Any]]:
+    where, params = ("WHERE uploaded_by = ?", [user_id]) if user_id else ("", [])
+    rows = q(f"SELECT * FROM v2_documents {where} ORDER BY uploaded_at DESC", params)
     for r in rows:
         r["extracted"] = json.loads(r["extracted"] or "{}")
     return rows

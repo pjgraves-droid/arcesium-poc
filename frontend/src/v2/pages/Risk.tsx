@@ -13,7 +13,7 @@ export function Compliance() {
   const { data, error } = useGet<CompT>('compliance');
   const { busy, run } = useAction();
   const [open, setOpen] = useState(false);
-  const [r, setR] = useState({ name: 'Single issuer ≤ 12% NAV', rule_type: 'ISSUER_CONCENTRATION', threshold: '12', warn_pct: '85', severity: 'Hard', scope_fund: 'ALL_FUNDS', description: 'Tighter issuer cap for UCITS-style sleeve' });
+  const [r, setR] = useState({ name: 'Single issuer ≤ 12% NAV', rule_type: 'issuer_concentration', param: '', threshold: '12', warn_pct: '85', severity: 'Hard', scope_fund: 'ALL_FUNDS', description: 'Tighter issuer cap for UCITS-style sleeve' });
   if (error) return <ErrorBox error={error} />;
   if (!data) return <Loading />;
   const cnt = (s: string) => data.results.filter((x) => x.status === s).length;
@@ -47,22 +47,34 @@ export function Compliance() {
       <Card title="Rule library" pad={false}>
         <Table rows={data.rules} rowKey={(x) => x.rule_id} cols={[{ key: 'rule_id', label: 'ID', render: (x) => <b>{x.rule_id}</b> }, { key: 'name', label: 'Name' }, { key: 'rule_type', label: 'Type', render: (x) => <code className="text-[10.5px]">{x.rule_type}</code> }, { key: 'scope_fund', label: 'Scope', render: (x) => x.scope_fund === 'ALL_FUNDS' ? 'All funds' : short(x.scope_fund) }, { key: 'threshold', label: 'Limit', align: 'right' }, { key: 'warn_pct', label: 'Warn at %', align: 'right' }, { key: 'severity', label: 'Severity', render: (x) => <Pill tone={x.severity === 'Hard' ? 'dark' : 'neutral'}>{x.severity}</Pill> }, { key: 'description', label: 'Description', render: (x) => <span className="text-[#5C646B]">{x.description}</span> }]} />
       </Card>
-      <Drawer open={open} onClose={() => setOpen(false)} title="New compliance rule" subtitle="Requires compliance.manage (Lena Okafor)">
+      <Drawer open={open} onClose={() => setOpen(false)} title="New compliance rule" subtitle="Requires compliance.manage (Rosa Alvarez)">
         <div className="grid grid-cols-2 gap-3">
           <Field label="Name"><input className={inputCls} value={r.name} onChange={(e) => setR({ ...r, name: e.target.value })} /></Field>
-          <Field label="Rule type"><select className={inputCls} value={r.rule_type} onChange={(e) => setR({ ...r, rule_type: e.target.value })}>{['ISSUER_CONCENTRATION', 'SECTOR_CONCENTRATION', 'GROSS_LEVERAGE', 'LIQUIDITY_ILLIQUID', 'MIN_CASH', 'BORROW_HTB', 'ESG_MIN_RATING', 'COUNTERPARTY_LIMIT'].map((t) => <option key={t}>{t}</option>)}</select></Field>
+          <Field label="Rule type"><select className={inputCls} value={r.rule_type} onChange={(e) => setR({ ...r, rule_type: e.target.value })}>{Object.entries(RULE_TYPES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
+          {r.rule_type === 'sector_concentration' && <Field label="Sector"><input className={inputCls} placeholder="e.g. Technology" value={r.param} onChange={(e) => setR({ ...r, param: e.target.value })} /></Field>}
           <Field label="Limit"><input className={inputCls} value={r.threshold} onChange={(e) => setR({ ...r, threshold: e.target.value })} /></Field>
           <Field label="Warn at % of limit"><input className={inputCls} value={r.warn_pct} onChange={(e) => setR({ ...r, warn_pct: e.target.value })} /></Field>
           <Field label="Severity"><select className={inputCls} value={r.severity} onChange={(e) => setR({ ...r, severity: e.target.value })}><option>Hard</option><option>Soft</option></select></Field>
           <Field label="Description"><input className={inputCls} value={r.description} onChange={(e) => setR({ ...r, description: e.target.value })} /></Field>
         </div>
-        <div className="mt-4"><Btn busy={busy === 'nr'} onClick={() => run('nr', () => post('compliance/rules', { ...r, threshold: Number(r.threshold), warn_pct: Number(r.warn_pct) }), 'Rule saved and active').then((x) => x && setOpen(false))}>Save rule</Btn></div>
+        <div className="mt-4"><Btn busy={busy === 'nr'} onClick={() => run('nr', () => post('compliance/rules', { ...r, param: r.param || null, threshold: Number(r.threshold), warn_pct: Number(r.warn_pct) }), 'Rule saved and active').then((x) => x && setOpen(false))}>Save rule</Btn></div>
       </Drawer>
     </div>
   );
 }
 
-type VarF = { fund: string; nav_usd: number; hist_var_99_usd: number; hist_var_95_usd: number; es_975_usd: number; param_var_99_usd: number; var_99_pct_nav: number; pnl_distribution: { bucket: number; count: number }[]; backtest_exceptions: number; component_var: { ticker: string; component_var_usd: number; market_value_usd: number }[] };
+const RULE_TYPES: Record<string, string> = {
+  issuer_concentration: 'Issuer concentration (% NAV)',
+  sector_concentration: 'Sector concentration (% NAV)',
+  gross_leverage: 'Gross leverage (x NAV)',
+  counterparty_concentration: 'Counterparty concentration (% gross)',
+  liquidity_floor: 'Liquidity floor (% NAV ≤5d)',
+  short_exposure: 'Gross short exposure (% NAV)',
+  min_cash: 'Minimum cash (% NAV)',
+  esg_exclusion: 'ESG exclusion (thermal coal %)',
+};
+
+type VarF = { fund: string; nav_usd: number; hist_var_99_usd: number; hist_var_95_usd: number; es_975_usd: number; param_var_99_usd: number; var_99_pct_nav: number; pnl_distribution: { bucket: number; count: number }[]; backtest_exceptions: number; backtest_days: number; component_var: { ticker: string; component_var_usd: number; market_value_usd: number }[] };
 type Sc = { id: string; name: string; equity: number; rates_bp: number; credit_bp: number; usd: number; by_fund: Record<string, { pnl_usd: number; pct_nav: number }>; total_pnl_usd: number; pct_nav: number };
 type Sens = { fund: string; ticker: string; asset_class: string; market_value_usd: number; beta_adj_delta_usd: number; dv01_usd: number; cs01_usd: number; fx_delta_usd: number; vega_usd: number; gamma_usd: number };
 
@@ -90,7 +102,7 @@ export function MarketRisk() {
                   {[['Historical VaR 99% (1d)', f.hist_var_99_usd], ['Historical VaR 95% (1d)', f.hist_var_95_usd], ['Expected shortfall 97.5%', f.es_975_usd], ['Parametric VaR 99%', f.param_var_99_usd]].map(([l, x]) => (
                     <div key={l as string} className="flex justify-between text-xs"><span className="text-[#5C646B]">{l}</span><b className="tabular-nums">{musd(x as number)}</b></div>))}
                   <div className="flex justify-between text-xs"><span className="text-[#5C646B]">VaR 99% / NAV</span><b>{pct(f.var_99_pct_nav)}</b></div>
-                  <div className="flex justify-between text-xs"><span className="text-[#5C646B]">Backtest exceptions (250d)</span><Pill tone={f.backtest_exceptions <= 4 ? 'ok' : 'warn'}>{`${f.backtest_exceptions} · ${f.backtest_exceptions <= 4 ? 'Green zone' : 'Amber zone'}`}</Pill></div>
+                  <div className="flex justify-between text-xs"><span className="text-[#5C646B]">{`Backtest exceptions (${f.backtest_days}d, out-of-sample)`}</span><Pill tone={f.backtest_exceptions <= 4 ? 'ok' : 'warn'}>{`${f.backtest_exceptions} · ${f.backtest_exceptions <= 4 ? 'Green zone' : 'Amber zone'}`}</Pill></div>
                 </div>
                 <div className="xl:col-span-2 h-[180px]">
                   <ResponsiveContainer><BarChart data={f.pnl_distribution}><CartesianGrid stroke="#EFE8DF" vertical={false} /><XAxis dataKey="bucket" tick={{ fontSize: 9 }} tickFormatter={(x: number) => `${(x / 1e6).toFixed(1)}m`} /><YAxis tick={{ fontSize: 9 }} width={24} /><Tooltip contentStyle={{ fontSize: 11 }} labelFormatter={(x) => musd(Number(x))} />

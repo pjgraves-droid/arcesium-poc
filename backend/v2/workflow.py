@@ -131,16 +131,32 @@ def act(exc_id: str, action: str, note: str, assignee: str | None, root_cause: s
 
 def auto_close(user: dict[str, Any]) -> dict[str, Any]:
     """Rule: quantity breaks explained by pending settlement close once the trade settles / is within T+1."""
-    closed = []
+    closed, skipped = [], []
     for e in q("SELECT * FROM v2_exceptions WHERE status <> 'Resolved' AND root_cause = 'Timing / Settlement'"):
+        if not _pending_settlement_explains(e):
+            skipped.append(e["exc_id"])
+            continue
         x("UPDATE v2_exceptions SET status = 'Resolved', auto_rule = 'AUTO-01 Settlement timing (pending trade covers variance)', "
           "resolution = 'Auto-closed: variance fully explained by pending settlement', updated_at = ? WHERE exc_id = ?", [now_iso(), e["exc_id"]])
         if e["source"] == "Position Recon":
             x("UPDATE recon_breaks SET status = 'Resolved', resolution_note = 'Auto-closed (AUTO-01 settlement timing)', updated_at = ? "
               "WHERE break_id = ?", [now_iso(), e["entity_ref"]])
         closed.append(e["exc_id"])
-    audit(user["name"], "AUTO_CLOSE_RUN", "exception", "AUTO-01", {"closed": closed})
-    return {"closed": closed}
+    audit(user["name"], "AUTO_CLOSE_RUN", "exception", "AUTO-01", {"closed": closed, "left_open": skipped})
+    return {"closed": closed, "left_open": skipped}
+
+
+def _pending_settlement_explains(e: dict[str, Any]) -> bool:
+    """Only position breaks whose quantity variance equals unsettled trade quantity qualify."""
+    if e["source"] != "Position Recon":
+        return False
+    b = q1("SELECT * FROM recon_breaks WHERE break_id = ?", [e["entity_ref"]])
+    if not b:
+        return False
+    variance = b["internal_qty"] - b["external_qty"]
+    pending = q1("""SELECT COALESCE(SUM(CASE WHEN side IN ('BUY','BUY TO COVER') THEN quantity ELSE -quantity END), 0) AS n
+        FROM v2_trades WHERE fund = ? AND sec_id = ? AND status = 'Active' AND settle_status = 'Pending'""", [b["fund"], b["sec_id"]])["n"]
+    return abs(variance) > 1e-9 and abs(abs(pending) - abs(variance)) <= 1e-6
 
 
 # ---------------------------------------------------------------- webhooks / notifications

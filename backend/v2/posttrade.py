@@ -51,7 +51,7 @@ def book_trade(req: dict[str, Any], user: dict[str, Any], pretrade) -> dict[str,
     px = req.get("price") or sec["market_price"]
     checks = pretrade(req["fund"], req["sec_id"], req["side"], float(req["quantity"]), px)
     hard = [c for c in checks["results"] if c["outcome"] == "Block"]
-    if hard and not req.get("override_reason"):
+    if hard:  # hard limits are not overridable at the ticket; breaches go through the compliance waiver workflow
         audit(user["name"], "PRETRADE_BLOCKED", "trade", req["sec_id"], {"fund": req["fund"], "rules": [c["rule_id"] for c in hard]})
         raise HTTPException(422, detail={"message": "Pre-trade compliance blocked this order", "checks": checks})
     tid = next_id("v2_trades", "trade_id", "T-", 5)
@@ -236,6 +236,8 @@ def process_ca(ca_id: str, user: dict[str, Any]) -> dict[str, Any]:
           [eid, ca_id, e["fund"], e["sec_id"], e["qty"], e["gross_amount"], e["withholding"], e["net_amount"], e["currency"],
            e["net_usd"], "Booked", now_iso()])
         rows.append(eid)
+    if ev["event_type"] == "Tender Offer" and ev["election_choice"] == "Tender":
+        _book_tender_disposals(ev, ents, user)
     x("UPDATE v2_ca_events SET status = 'Processed' WHERE ca_id = ?", [ca_id])
     # book receivable to the cash ledger so cash recs can match the custodian payment
     if ev["event_type"] in ("Cash Dividend", "Coupon"):
@@ -251,6 +253,22 @@ def process_ca(ca_id: str, user: dict[str, Any]) -> dict[str, Any]:
                                                                   "net_usd": rnd(sum(e["net_usd"] for e in ents))})
     A.bump()
     return {"ca": q1("SELECT * FROM v2_ca_events WHERE ca_id = ?", [ca_id]), "entitlements": entitlements(ca_id), "resolved_breaks": resolved}
+
+
+def _book_tender_disposals(ev: dict[str, Any], ents: list[dict[str, Any]], user: dict[str, Any]) -> None:
+    """Tendered holdings leave the book at the tender price; proceeds settle on the pay date via the trade."""
+    ts = now_iso()
+    for e in ents:
+        if e["qty"] <= 0:
+            continue
+        orig = q1("SELECT strategy, counterparty_id FROM v2_trades WHERE fund = ? AND sec_id = ? AND status = 'Active' ORDER BY trade_date DESC LIMIT 1",
+                  [e["fund"], e["sec_id"]]) or {}
+        tid = next_id("v2_trades", "trade_id", "T-", 5)
+        x(f"INSERT INTO v2_trades VALUES ({','.join('?' * 21)})", [
+            tid, 1, "Active", e["fund"], orig.get("strategy") or "Credit", orig.get("counterparty_id") or "GS-PB", e["sec_id"], "SELL",
+            float(e["qty"]), float(ev["rate"]), A.fxr(ev["currency"], AS_OF), 0.0, AS_OF, ev["pay_date"], "Pending",
+            user["name"], f"Corporate action {ev['ca_id']} (tender)", "Matched", ts, ts, ""])
+        _snapshot(tid, "NEW", user)
 
 
 def _resolve_linked_breaks(ev: dict[str, Any], user: dict[str, Any]) -> list[str]:
@@ -279,9 +297,9 @@ def elect_ca(ca_id: str, choice: str, user: dict[str, Any]) -> dict[str, Any]:
 def cash_recon_view() -> dict[str, Any]:
     stm = q("SELECT b.*, a.fund FROM v2_bank_statement b JOIN v2_accounts a USING (account_id) ORDER BY value_date DESC, stmt_id")
     led = q("SELECT * FROM v2_cash_ledger ORDER BY value_date DESC, entry_id")
-    matched = sum(1 for s in stm if s["match_status"] != "Unmatched")
+    matched = sum(1 for s in stm if s["match_status"] not in ("Unmatched", "Exception"))
     return {"statement": stm, "ledger": led, "matched": matched, "total": len(stm),
-            "unmatched_value_usd": rnd(sum(abs(s["amount"]) * A.fxr(s["currency"], AS_OF) for s in stm if s["match_status"] == "Unmatched"))}
+            "unmatched_value_usd": rnd(sum(abs(s["amount"]) * A.fxr(s["currency"], AS_OF) for s in stm if s["match_status"] in ("Unmatched", "Exception")))}
 
 
 def run_cash_match(user: dict[str, Any], tolerance: float = 1.0) -> dict[str, Any]:
@@ -332,6 +350,8 @@ def run_cash_match(user: dict[str, Any], tolerance: float = 1.0) -> dict[str, An
 def create_cash_exception(stmt_id: str, user: dict[str, Any]) -> dict[str, Any]:
     from . import workflow
     s = q1("SELECT b.*, a.fund FROM v2_bank_statement b JOIN v2_accounts a USING (account_id) WHERE stmt_id = ?", [stmt_id])
+    if not s:
+        raise HTTPException(404, "Statement line not found")
     exc = workflow.open_exception("Cash Break", "Cash Recon", f"Unmatched {s['currency']} {s['amount']:,.2f} – {s['narrative']}",
                                   s["fund"], stmt_id, abs(s["amount"]) * A.fxr(s["currency"], AS_OF), user)
     x("UPDATE v2_bank_statement SET match_status = 'Exception' WHERE stmt_id = ?", [stmt_id])
@@ -357,7 +377,17 @@ def process_deriv_event(event_id: str, user: dict[str, Any]) -> dict[str, Any]:
     ev = q1("SELECT * FROM v2_deriv_events WHERE event_id = ?", [event_id])
     if not ev:
         raise HTTPException(404, "Not found")
-    x("UPDATE v2_deriv_events SET status = 'Settled' WHERE event_id = ?", [event_id])
+    if ev["status"] != "Upcoming":
+        raise HTTPException(409, f"Event already {ev['status']}")
+    pos = q1("SELECT fund FROM positions WHERE sec_id = ? LIMIT 1", [ev["sec_id"]])
+    if ev["est_cashflow_usd"] and pos:
+        acct = q1("SELECT account_id FROM v2_accounts WHERE fund = ? AND currency = 'USD' LIMIT 1", [pos["fund"]]) or \
+            q1("SELECT account_id FROM v2_accounts WHERE fund = ? LIMIT 1", [pos["fund"]])
+        cid = next_id("v2_cash_ledger", "entry_id", "CL-", 5)
+        x("INSERT INTO v2_cash_ledger VALUES (?,?,?,?,?,?,?,?,?,?)",
+          [cid, pos["fund"], acct["account_id"], ev["event_date"], ev["est_cashflow_usd"], "USD", "OTC Lifecycle", event_id,
+           f"{ev['event_type']} – {ev['description']}", "Expected"])
+    x("UPDATE v2_deriv_events SET status = 'Processed' WHERE event_id = ?", [event_id])
     audit(user["name"], "DERIV_EVENT_PROCESSED", "derivative_event", event_id, {"type": ev["event_type"], "cashflow": ev["est_cashflow_usd"]})
     return q1("SELECT * FROM v2_deriv_events WHERE event_id = ?", [event_id])
 

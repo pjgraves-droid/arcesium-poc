@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable
 
@@ -124,7 +125,7 @@ USER_MAP = {u["user_id"]: u for u in USERS}
 
 
 def current_user(x_user_id: str | None = Header(default=None)) -> dict[str, Any]:
-    uid = x_user_id or "m.chen"
+    uid = x_user_id or "j.wright"  # demo personas, not authentication: no header → least-privileged read-only persona
     user = USER_MAP.get(uid)
     if not user:
         raise HTTPException(status_code=401, detail=f"Unknown user '{uid}'")
@@ -227,10 +228,29 @@ APPROVAL_RULES: dict[str, dict[str, Any]] = {
 }
 
 _approval_handlers: dict[str, Callable[[dict[str, Any], dict[str, Any]], str]] = {}
+_rejection_handlers: dict[str, Callable[[dict[str, Any], dict[str, Any]], str]] = {}
 
 
-def register_approval_handler(kind: str, fn: Callable[[dict[str, Any], dict[str, Any]], str]) -> None:
+def register_approval_handler(kind: str, fn: Callable[[dict[str, Any], dict[str, Any]], str],
+                              on_reject: Callable[[dict[str, Any], dict[str, Any]], str] | None = None) -> None:
     _approval_handlers[kind] = fn
+    if on_reject:
+        _rejection_handlers[kind] = on_reject
+
+
+_SQL_FILE_ACCESS = re.compile(
+    r"\b(read_\w+|\w+_scan|glob|sniff_csv|query_table|getenv|duckdb_\w+|current_setting|pragma_\w+)\s*\("
+    r"|\b(from|join)\s+'"
+    r"|'[^']*(/|\\\\|\.(csv|tsv|parquet|json|ndjson|txt|duckdb|db|gz|xlsx?))[^']*'"
+    r"|\b(https?|s3|gcs|az|hf)://",
+    re.I,
+)
+
+
+def assert_sandboxed_sql(sql: str) -> None:
+    """Analyst SQL may only read catalog tables: no file, URL or system-function access."""
+    if _SQL_FILE_ACCESS.search(sql):
+        raise HTTPException(status_code=400, detail="Only governed catalog tables can be queried (file, URL and system functions are blocked)")
 
 
 def request_approval(kind: str, entity_id: str, summary: str, payload: dict[str, Any], user: dict[str, Any],
@@ -257,6 +277,10 @@ def decide_approval(approval_id: str, decision: str, comment: str, user: dict[st
     outcome = ""
     if decision == "Approved":
         handler = _approval_handlers.get(appr["kind"])
+        if handler:
+            outcome = handler(json.loads(appr["payload"]), user)
+    elif decision == "Rejected":
+        handler = _rejection_handlers.get(appr["kind"])
         if handler:
             outcome = handler(json.loads(appr["payload"]), user)
     x(

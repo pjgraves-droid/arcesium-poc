@@ -694,6 +694,10 @@ def run_aquata_sql(req: SqlQueryRequest) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="Only read-only SELECT / WITH queries are permitted in the Aquata workbench.")
     if _FORBIDDEN_SQL.search(sql):
         raise HTTPException(status_code=400, detail="Write or administrative SQL statements are blocked in read-only mode.")
+    if re.search(r"\bv2_\w+", sql, re.IGNORECASE):
+        raise HTTPException(status_code=403, detail="v2 tables are entitlement-controlled; query them from the v2 SQL tools.")
+    from v2.core import assert_sandboxed_sql
+    assert_sandboxed_sql(sql)
 
     t0 = time.perf_counter()
     try:

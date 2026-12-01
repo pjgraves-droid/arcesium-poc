@@ -56,7 +56,7 @@ export function CashLadder() {
 type Rep = { counterparty_id: string; name: string; replicated_usd: number; reported_usd: number; difference_usd: number; difference_pct: number; statement_note: string; collateral_posted_usd: number; excess_deficit_usd: number; tolerance_breached: boolean; lines: { ticker: string; market_value_usd: number; rate_pct: number; requirement_usd: number; method: string }[] };
 type Call = { call_id: string; counterparty_id: string; call_date: string; direction: string; amount_usd: number; replicated_usd: number; reported_usd: number; status: string; note: string; updated_by: string };
 type CSA = { counterparty_id: string; agreement: string; threshold_usd: number; mta_usd: number; independent_amount_usd: number; valuation_agent: string; notification_time: string; source: string };
-type Coll = { inventory: Record<string, number>; allocations: { counterparty_id: string; requirement_usd: number; allocation: Record<string, number>; shortfall_usd: number }[]; current_annual_cost_usd: number; optimised_annual_cost_usd: number; annual_savings_usd: number; carry_cost_bps: Record<string, number>; schedule: Record<string, Record<string, number>> };
+type Coll = { inventory: Record<string, number>; allocations: { counterparty_id: string; requirement_usd: number; allocation: { asset_type: string; collateral_value_usd: number }[]; shortfall_usd: number }[]; current_annual_cost_usd: number; optimised_annual_cost_usd: number; annual_savings_usd: number; carry_cost_bps: Record<string, number>; schedule: Record<string, Record<string, number>> };
 
 export function Margin() {
   const m = useGet<{ replication: Rep[]; calls: Call[]; csa: CSA[] }>('treasury/margin');
@@ -94,7 +94,7 @@ export function Margin() {
         <Card title={<span className="flex items-center gap-2">Cheapest-to-deliver allocation <Feature code="TR-03">Collateral optimisation</Feature></span>} subtitle="Greedy allocation by post-haircut carry cost subject to each CSA’s eligibility schedule" pad={false}>
           <Table rows={c.data.allocations} rowKey={(r) => r.counterparty_id} cols={[
             { key: 'counterparty_id', label: 'CP', render: (r) => <b>{r.counterparty_id}</b> }, { key: 'req', label: 'Requirement', align: 'right', render: (r) => musd(r.requirement_usd) },
-            ...assets.map((a) => ({ key: a, label: a.replace(' (non-USD)', '').replace(' (Large Cap)', ''), align: 'right' as const, render: (r: Coll['allocations'][number]) => r.allocation[a] ? musd(r.allocation[a], 1) : '–' })),
+            ...assets.map((a) => ({ key: a, label: a.replace(' (non-USD)', '').replace(' (Large Cap)', ''), align: 'right' as const, render: (r: Coll['allocations'][number]) => { const l = r.allocation.find((x) => x.asset_type === a); return l ? musd(l.collateral_value_usd, 1) : '–'; } })),
           ]} />
           <div className="px-3 py-2 text-[11px] text-[#5C646B] border-t border-[#EFE8DF]">Carry cost (bp): {Object.entries(c.data.carry_cost_bps).map(([k, v]) => `${k} ${v}`).join(' · ')}</div>
         </Card>

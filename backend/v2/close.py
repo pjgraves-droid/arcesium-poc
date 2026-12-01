@@ -58,7 +58,7 @@ def checklist(fund: str) -> dict[str, Any]:
     secs_in_fund = {p["sec_id"] for p in A.positions(AS_OF, [fund])}
     pending_ca = [c for c in q("SELECT * FROM v2_ca_events WHERE status IN ('Pending','Election Required') AND ex_date <= ?", [AS_OF]) if c["sec_id"] in secs_in_fund]
     px = [g for g in D.golden_prices() if g["sec_id"] in secs_in_fund and g["status"] != "Validated"]
-    unmatched = q("SELECT b.* FROM v2_bank_statement b JOIN v2_accounts a USING (account_id) WHERE a.fund = ? AND match_status = 'Unmatched'", [fund])
+    unmatched = q("SELECT b.* FROM v2_bank_statement b JOIN v2_accounts a USING (account_id) WHERE a.fund = ? AND match_status IN ('Unmatched', 'Exception')", [fund])
     comp = [r for r in R.run_post_trade(record=False) if r["fund"] == fund and r["status"] == "Breach" and r["severity"] == "Hard"]
     waived = {b["rule_id"] for b in q("SELECT rule_id FROM v2_compliance_breaches WHERE fund = ? AND status = 'Waived'", [fund])}
     comp = [c for c in comp if c["rule_id"] not in waived]
@@ -113,12 +113,14 @@ def evidence_pack(fund: str, user: dict[str, Any]) -> dict[str, Any]:
     cl = checklist(fund)
     chain = verify_chain()
     approvals = q("SELECT approval_id, kind, entity_id, summary, requested_by, decided_by, status, decided_at FROM v2_approvals ORDER BY requested_at DESC")
+    ok = {i["id"]: i["ok"] for i in cl["items"]}
+    eff = lambda k: "Effective" if ok.get(k) else "Exception noted"  # noqa: E731
     controls = [
         {"control": "C-01 Segregation of duties (maker-checker)", "evidence": f"{sum(1 for a in approvals if a['status'] == 'Approved')} approvals, 0 self-approvals (enforced)", "status": "Effective"},
         {"control": "C-02 Tamper-evident audit trail", "evidence": chain["message"], "status": "Effective" if chain["valid"] else "Deficient"},
-        {"control": "C-03 Daily position & cash reconciliation", "evidence": next(i["detail"] for i in cl["items"] if i["id"] == "RECS"), "status": "Effective"},
-        {"control": "C-04 Independent price verification", "evidence": next(i["detail"] for i in cl["items"] if i["id"] == "PRICING"), "status": "Effective"},
-        {"control": "C-05 Shadow NAV vs administrator", "evidence": next(i["detail"] for i in cl["items"] if i["id"] == "SHADOW"), "status": "Effective"},
+        {"control": "C-03 Daily position & cash reconciliation", "evidence": next(i["detail"] for i in cl["items"] if i["id"] == "RECS"), "status": eff("RECS") if ok.get("CASH") else "Exception noted"},
+        {"control": "C-04 Independent price verification", "evidence": next(i["detail"] for i in cl["items"] if i["id"] == "PRICING"), "status": eff("PRICING")},
+        {"control": "C-05 Shadow NAV vs administrator", "evidence": next(i["detail"] for i in cl["items"] if i["id"] == "SHADOW"), "status": eff("SHADOW")},
         {"control": "C-06 Role-based access & fund entitlements", "evidence": "6 roles, fund-level row security on every v2 endpoint", "status": "Effective"},
         {"control": "C-07 AI model governance", "evidence": f"{q1('SELECT COUNT(*) AS n FROM v2_ai_audit')['n']} AI interactions logged with prompts, tools & outputs", "status": "Effective"},
     ]
