@@ -1,0 +1,12 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-feature-settings: "tnum" on, "lnum" on;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
