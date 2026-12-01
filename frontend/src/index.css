@@ -54,3 +54,4 @@
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+@keyframes slidein { from { transform: translateX(24px); opacity: 0 } to { transform: none; opacity: 1 } }
