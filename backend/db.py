@@ -10,7 +10,7 @@ from typing import Any
 
 import duckdb
 
-DB_PATH = Path(__file__).parent / "data" / "arcesium.duckdb"
+DB_PATH = Path(os.environ.get("MERIDIAN_DB_PATH", Path(__file__).parent / "data" / "arcesium.duckdb"))
 _DB_LOCK = threading.RLock()
 _CONN: duckdb.DuckDBPyConnection | None = None
 

@@ -24,8 +24,12 @@ from db import (
     run_dq_checks,
     run_reconciliation,
 )
+from v2 import api as v2_api
+from v2.api import router as v2_router
+from v2.seed import seed_v2
 
-app = FastAPI(title="Meridian Ops (Arcesium-Inspired Investment Operations Platform)", version="1.0.0")
+app = FastAPI(title="Meridian Ops (Arcesium-Inspired Investment Operations Platform)", version="2.0.0")
+app.include_router(v2_router)
 
 app.add_middleware(
     CORSMiddleware,
@@ -38,7 +42,10 @@ app.add_middleware(
 
 @app.on_event("startup")
 def startup_event() -> None:
-    get_conn()
+    conn = get_conn()
+    with _DB_LOCK:
+        seed_v2(conn)
+    v2_api.install()
 
 
 @app.get("/api/health")
