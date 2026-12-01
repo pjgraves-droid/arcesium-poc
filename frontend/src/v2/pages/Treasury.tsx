@@ -42,7 +42,7 @@ export function CashLadder() {
             {Object.entries(data.by_fund_opening).map(([f, v]) => <div key={f} className="flex justify-between text-xs"><span>{short(f)}</span><span className="tabular-nums font-semibold">{musd(v)}</span></div>)}
             <Field label={`Sweep amount (${short(sweepFund)})`}><input className={inputCls} placeholder={String(Math.round(data.sweepable_usd / 2e6) * 1e6)} value={amt} onChange={(e) => setAmt(e.target.value)} /></Field>
             <Btn kind="accent" icon={<ArrowDownUp className="w-3.5 h-3.5" />} busy={busy === 's'} onClick={() => run('s', () => post<{ approval?: { approval_id: string } }>('treasury/sweep', { amount: Number(amt) || Math.round(data.sweepable_usd / 2e6) * 1e6, fund: sweepFund }), (r) => `Sweep submitted — ${r.approval?.approval_id || 'approval'} awaiting second approver`)}>Request sweep to MMF</Btn>
-            <Note>Sign in as <b>Emma Ross</b> (Treasury) to request; <b>Lena Okafor</b> approves in the Approvals queue.</Note>
+            <Note>Sign in as <b>David Nguyen</b> (Treasury) to request; <b>Lena Okafor</b> approves in the Approvals queue.</Note>
           </div>
         </Card>
       </div>

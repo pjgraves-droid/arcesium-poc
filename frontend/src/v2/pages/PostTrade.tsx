@@ -4,7 +4,9 @@ import { fq, musd, num, post, short, ts, usd, useAction, useApp, useGet } from '
 import { Btn, Card, Drawer, ErrorBox, Feature, Field, inputCls, KV, Kpi, Loading, Note, Pill, Signed, Table } from '../ui';
 
 type Trade = { trade_id: string; version: number; status: string; fund: string; strategy: string; counterparty_id: string; sec_id: string; side: string; quantity: number; price: number; fx_rate: number; commission: number; trade_date: string; settle_date: string; settle_status: string; trader: string; source: string; confirm_status: string; note: string; ticker: string; sec_name: string; asset_class: string; currency: string; notional_usd?: number };
-type Check = { rule_id: string; name: string; status: string; detail: string; severity: string; metric?: number; threshold?: number; unit?: string };
+type Check = { rule_id: string; name: string; outcome: string; detail: string; severity: string; before?: number; after?: number; threshold?: number };
+type PreTrade = { overall: 'Pass' | 'Warn' | 'Block'; results: Check[]; notional_usd: number };
+type Golden = { sec_id: string; ticker: string; asset_class: string; golden_price: number };
 
 export function Blotter() {
   const { fund } = useApp();
@@ -15,7 +17,11 @@ export function Blotter() {
   const hist = useGet<{ version: number; changed_at: string; changed_by: string; change_type: string; reason: string; snapshot: string }[]>(sel ? `trades/${sel.trade_id}/history` : null);
   const { busy, run } = useAction();
   const [form, setForm] = useState({ fund: 'Meridian Multi-Strat LP', sec_id: 'SEC-001', side: 'BUY', quantity: '30000', price: '142.85', counterparty_id: 'GS-PB', strategy: 'Long/Short Equity' });
-  const [checks, setChecks] = useState<{ allowed: boolean; checks: Check[] } | null>(null);
+  const [checks, setChecks] = useState<PreTrade | null>(null);
+  const secs = useGet<{ golden: Golden[] }>(newOpen ? 'platform/pricing' : null);
+  const comp = useGet<{ restricted: { sec_id: string }[] }>(newOpen ? 'compliance' : null);
+  const restricted = new Set((comp.data?.restricted || []).map((r) => r.sec_id));
+  const tradable = (secs.data?.golden || []).filter((g) => g.asset_class === 'Equities' || g.asset_class === 'Fixed Income');
   const [amend, setAmend] = useState({ quantity: '', price: '', reason: '' });
   if (error) return <ErrorBox error={error} />;
   const payload = { ...form, quantity: Number(form.quantity), price: Number(form.price) };
@@ -44,21 +50,22 @@ export function Blotter() {
       <Drawer open={newOpen} onClose={() => setNewOpen(false)} title="New trade" subtitle="Pre-trade compliance runs against the live IBOR before the order is booked">
         <div className="grid grid-cols-2 gap-3">
           <Field label="Fund"><select className={inputCls} value={form.fund} onChange={(e) => setForm({ ...form, fund: e.target.value })}>{['Meridian Multi-Strat LP', 'Meridian Global Macro', 'Meridian Private Credit I'].map((f) => <option key={f}>{f}</option>)}</select></Field>
-          <Field label="Security"><select className={inputCls} value={form.sec_id} onChange={(e) => setForm({ ...form, sec_id: e.target.value })}>
-            {[['SEC-001', 'NVDA'], ['SEC-002', 'MSFT'], ['SEC-003', 'ASML'], ['SEC-004', 'JPM'], ['SEC-005', 'BHP.AX'], ['SEC-006', 'SHEL.L'], ['SEC-007', 'META (restricted)'], ['SEC-009', 'UST10Y'], ['SEC-010', 'IG Corp'], ['SEC-011', 'HYG-BOND']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
+          <Field label="Security"><select className={inputCls} value={form.sec_id} onChange={(e) => { const g = tradable.find((s) => s.sec_id === e.target.value); setChecks(null); setForm({ ...form, sec_id: e.target.value, price: g ? String(g.golden_price) : form.price }); }}>
+            {tradable.length === 0 && <option value={form.sec_id}>Loading security master…</option>}
+            {tradable.map((g) => <option key={g.sec_id} value={g.sec_id}>{g.ticker} · {g.asset_class}{restricted.has(g.sec_id) ? ' (restricted)' : ''}</option>)}</select></Field>
           <Field label="Side"><select className={inputCls} value={form.side} onChange={(e) => setForm({ ...form, side: e.target.value })}>{['BUY', 'SELL', 'SELL SHORT', 'BUY TO COVER'].map((s) => <option key={s}>{s}</option>)}</select></Field>
           <Field label="Broker"><select className={inputCls} value={form.counterparty_id} onChange={(e) => setForm({ ...form, counterparty_id: e.target.value })}>{['GS-PB', 'MS-PB', 'JPM-CLR'].map((s) => <option key={s}>{s}</option>)}</select></Field>
           <Field label="Quantity"><input className={inputCls} value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} /></Field>
           <Field label="Price"><input className={inputCls} value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} /></Field>
         </div>
         <div className="flex gap-2 mt-4">
-          <Btn kind="ghost" icon={<ShieldCheck className="w-3.5 h-3.5" />} busy={busy === 'pre'} onClick={() => run('pre', () => post<{ allowed: boolean; checks: Check[] }>('trades/pretrade', payload)).then((r) => r && setChecks(r))}>Run pre-trade check</Btn>
+          <Btn kind="ghost" icon={<ShieldCheck className="w-3.5 h-3.5" />} busy={busy === 'pre'} onClick={() => run('pre', () => post<PreTrade>('trades/pretrade', payload)).then((r) => r && setChecks(r))}>Run pre-trade check</Btn>
           <Btn busy={busy === 'book'} onClick={() => run('book', () => post<{ trade: Trade }>('trades', payload), (r) => `Booked ${r.trade.trade_id} — IBOR, lots, GL and NAV updated`).then((r) => r && setNewOpen(false))}>Book trade</Btn>
         </div>
         {checks && (
           <div className="mt-4 space-y-2">
-            <div className={`p-2.5 rounded-md text-xs font-semibold ${checks.allowed ? 'bg-[#00883C]/10 text-[#00683A]' : 'bg-[#DA291C]/10 text-[#B42318]'}`}>{checks.allowed ? 'Pre-trade compliance passed — order can be booked' : 'Hard block — order would breach a mandate rule'}</div>
-            <Table rows={checks.checks} cols={[{ key: 'rule_id', label: 'Rule', render: (r) => <span><b>{r.rule_id}</b> {r.name}</span> }, { key: 'detail', label: 'Post-trade impact', render: (r) => <span className="text-[#5C646B]">{r.detail}</span> }, { key: 's', label: '', render: (r) => <Pill>{r.status}</Pill> }]} />
+            <div className={`p-2.5 rounded-md text-xs font-semibold ${checks.overall === 'Block' ? 'bg-[#DA291C]/10 text-[#B42318]' : checks.overall === 'Warn' ? 'bg-[#CB9B45]/15 text-[#8A5A00]' : 'bg-[#00883C]/10 text-[#00683A]'}`}>{checks.overall === 'Block' ? 'Hard block — order would breach a mandate rule' : checks.overall === 'Warn' ? 'Soft warning — order can be booked; nearing a mandate limit' : 'Pre-trade compliance passed — order can be booked'}</div>
+            <Table rows={checks.results} rowKey={(r) => r.rule_id} cols={[{ key: 'rule_id', label: 'Rule', render: (r) => <span><b>{r.rule_id}</b> {r.name}<div className="text-[10px] text-[#5C646B]">{r.detail}</div></span> }, { key: 'ba', label: 'Before → after', align: 'right', render: (r) => r.before != null && r.after != null ? <span className="tabular-nums">{num(r.before, 2)} → <b>{num(r.after, 2)}</b></span> : '–' }, { key: 'th', label: 'Limit', align: 'right', render: (r) => r.threshold != null ? num(r.threshold, 2) : '–' }, { key: 's', label: '', render: (r) => <Pill tone={r.outcome === 'Block' ? 'bad' : r.outcome === 'Warn' ? 'warn' : 'ok'}>{r.outcome}</Pill> }]} />
           </div>)}
         <div className="mt-4"><Note>Signed-in persona must hold <b>trade.book</b> (Portfolio Manager). Switch to <b>Alex Kim</b> in the top-right to book; other roles receive a 403 entitlement error.</Note></div>
       </Drawer>

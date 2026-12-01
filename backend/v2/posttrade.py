@@ -225,6 +225,9 @@ def process_ca(ca_id: str, user: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(409, "Election required before processing")
     if ev["event_type"] == "Stock Split" and ev["ex_date"] > AS_OF:
         raise HTTPException(409, f"Split effective {ev['ex_date'].isoformat()} – cannot process before ex-date")
+    lk = max((d for d in (locked_through(f) for f in {e["fund"] for e in entitlements(ca_id)}) if d), default=None)
+    if lk and ev["ex_date"] <= lk:
+        raise HTTPException(409, f"Ex-date {ev['ex_date'].isoformat()} falls in a locked period (locked through {lk.isoformat()}) – reopen the period or book as a prior-period adjustment")
     ents = entitlements(ca_id)
     rows = []
     for e in ents:

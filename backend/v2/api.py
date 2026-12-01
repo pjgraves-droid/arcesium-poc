@@ -659,6 +659,7 @@ def doc_approve(doc_id: str, body: dict[str, Any] = Body(...), user=U) -> Any:
 
 @router.post("/admin/reset")
 def reset(user=U) -> Any:
+    require(user, "demo.reset")
     import db as v1db
 
     from .seed import seed_v2

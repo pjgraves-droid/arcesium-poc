@@ -96,15 +96,15 @@ def rnd(v: float, d: int = 2) -> float:
 # ---------------------------------------------------------------- identity / RBAC
 
 ROLE_PERMISSIONS: dict[str, set[str]] = {
-    "Ops Analyst": {"view", "trade.amend", "recon.act", "ca.process", "exceptions.act", "connector.run", "dq.manage",
+    "Ops Analyst": {"view", "demo.reset", "trade.amend", "recon.act", "ca.process", "exceptions.act", "connector.run", "dq.manage",
                     "waiver.request", "price.override.request", "doc.extract"},
-    "Fund Controller": {"view", "trade.amend", "recon.act", "ca.process", "exceptions.act", "nav.close", "nav.lock.approve",
+    "Fund Controller": {"view", "demo.reset", "trade.amend", "recon.act", "ca.process", "exceptions.act", "nav.close", "nav.lock.approve",
                         "waiver.approve", "price.override.approve", "accounting.post", "investor.view", "dq.manage",
                         "connector.run", "doc.extract", "waiver.request", "price.override.request", "audit.export"},
-    "Treasury": {"view", "payment.request", "payment.approve", "margin.act", "collateral.act", "sweep.request",
+    "Treasury": {"view", "demo.reset", "payment.request", "payment.approve", "margin.act", "collateral.act", "sweep.request",
                  "exceptions.act", "doc.extract"},
-    "Compliance Officer": {"view", "compliance.manage", "compliance.waive", "audit.export", "exceptions.act"},
-    "Portfolio Manager": {"view", "trade.book", "trade.amend", "locate.request"},
+    "Compliance Officer": {"view", "demo.reset", "compliance.manage", "compliance.waive", "audit.export", "exceptions.act"},
+    "Portfolio Manager": {"view", "demo.reset", "trade.book", "trade.amend", "locate.request"},
     "Investor Relations (Read-only)": {"view", "investor.view"},
 }
 

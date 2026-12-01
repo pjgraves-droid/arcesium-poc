@@ -104,7 +104,9 @@ export default function V2App({ switcher }: { switcher: ReactNode }) {
     setApiUser(userId);
     get<Meta>('meta').then(setMeta).catch(() => undefined);
   }, [userId, refreshKey]);
-  useEffect(() => localStorage.setItem('v2.page', page), [page]);
+  useEffect(() => {
+    localStorage.setItem('v2.page', page);
+  }, [page]);
 
   const current = ALL.find((p) => p.id === page) || ALL[0];
   const group = GROUPS.find((g) => g.items.includes(current));
@@ -219,7 +221,7 @@ export default function V2App({ switcher }: { switcher: ReactNode }) {
                 <span className="flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full bg-[#00883C]" />Ledger engine live</span>
                 <span className="flex items-center gap-1"><Database className="w-3 h-3" />DuckDB</span>
               </div>
-              <button onClick={reset} disabled={resetting} className="w-full flex items-center justify-center gap-1.5 px-2 py-1.5 rounded border border-white/15 text-[10.5px] text-white/75 hover:bg-white/10 disabled:opacity-50">
+              <button onClick={reset} disabled={resetting || !me?.permissions?.includes('demo.reset')} title={me?.permissions?.includes('demo.reset') ? 'Restore the 1 Dec 2026 opening state' : 'Read-only personas cannot reset shared demo data'} className="w-full flex items-center justify-center gap-1.5 px-2 py-1.5 rounded border border-white/15 text-[10.5px] text-white/75 hover:bg-white/10 disabled:opacity-50">
                 <RefreshCw className={`w-3 h-3 ${resetting ? 'animate-spin' : ''}`} /> Reset demo data
               </button>
             </div>

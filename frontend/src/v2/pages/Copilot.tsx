@@ -55,7 +55,9 @@ export function CopilotDrawer({ open, initial, onClose }: { open: boolean; initi
     if (open && initial) ask(initial);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initial]);
-  useEffect(() => end.current?.scrollIntoView({ behavior: 'smooth' }), [msgs, busy]);
+  useEffect(() => {
+    end.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [msgs, busy]);
   return (
     <Drawer open={open} onClose={onClose} width="w-[620px]" title={<span className="flex items-center gap-2"><Sparkles className="w-4 h-4 text-[#D58A5D]" />Ops Copilot</span>}
       subtitle={`Grounded in platform tools · entitlements of ${meta?.user.name} · every answer logged to the AI audit trail`}>

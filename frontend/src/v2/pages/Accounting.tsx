@@ -32,7 +32,7 @@ export function Close() {
       </div>
       <div className="grid grid-cols-1 xl:grid-cols-5 gap-4">
         <Card className="xl:col-span-2" title={<span className="flex items-center gap-2">Close checklist <Feature code="PA-02">NAV close</Feature></span>} subtitle="Each control is evaluated live against the ledger, recs, pricing and compliance engines"
-          actions={<Btn icon={<Lock className="w-3.5 h-3.5" />} busy={busy === 'lock'} kind={data.ready ? 'primary' : 'accent'}
+          actions={data.periods.some((p) => p.period_date === data.period && p.status === 'Locked') ? <Pill tone="ok">{`Locked · ${data.period}`}</Pill> : data.pending_override ? <Pill tone="warn">{`Override ${data.pending_override.approval_id} pending`}</Pill> : <Btn icon={<Lock className="w-3.5 h-3.5" />} busy={busy === 'lock'} kind={data.ready ? 'primary' : 'accent'}
             onClick={() => run('lock', () => post<{ message: string }>('close/lock', { fund, period: data.period, note: 'November month-end' }), (r) => r.message)}>
             {data.ready ? 'Lock period' : 'Request override lock'}</Btn>}>
           <ul className="divide-y divide-[#EFE8DF]">

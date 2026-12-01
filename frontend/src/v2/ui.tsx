@@ -31,11 +31,11 @@ export function Kpi({ label, value, sub, tone, icon }: { label: string; value: R
   return (
     <div className="bg-white border border-[#E0D2C0] rounded-lg px-4 py-3 min-w-0">
       <div className="flex items-center justify-between text-[10px] uppercase tracking-[0.12em] text-[#5C646B] font-semibold">
-        <span className="truncate">{label}</span>
+        <span className="leading-tight">{label}</span>
         {icon}
       </div>
       <div className={`mt-1.5 text-[22px] leading-none font-semibold tabular-nums font-serif-bj ${color}`}>{value}</div>
-      {sub && <div className="mt-1.5 text-[11px] text-[#5C646B] truncate">{sub}</div>}
+      {sub && <div className="mt-1.5 text-[11px] leading-snug text-[#5C646B] line-clamp-2">{sub}</div>}
     </div>
   );
 }
