@@ -364,6 +364,9 @@ def approve_doc(doc_id: str, fields: dict[str, Any], user: dict[str, Any]) -> di
 def _apply_doc(d: dict[str, Any], fields: dict[str, Any], doc_id: str, user: dict[str, Any]) -> str:
     if d["doc_type"] == "csa":
         cp = "GS-PB" if "Goldman" in (fields.get("counterparty") or "") else "MS-PB"
+        missing = [k for k in ("threshold_usd", "mta_usd", "independent_amount_usd") if fields.get(k) in (None, "")]
+        if missing:
+            raise HTTPException(422, f"CSA terms not extracted: {', '.join(missing)} – re-extract rather than default to zero")
         x("UPDATE v2_csa_terms SET threshold_usd = ?, mta_usd = ?, independent_amount_usd = ?, notification_time = ?, source = ? WHERE counterparty_id = ?",
           [float(fields.get("threshold_usd") or 0), float(fields.get("mta_usd") or 0), float(fields.get("independent_amount_usd") or 0),
            fields.get("notification_time"), f"Extracted {doc_id}", cp])

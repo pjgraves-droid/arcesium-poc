@@ -337,3 +337,14 @@ def test_charter_tender_needs_pm_covering_all_holders(client):
     from v2.core import x
     x("UPDATE v2_ca_events SET status = 'Processing' WHERE ca_id = 'CA-0006'")
     assert client.post("/api/v2/corporate-actions/CA-0006/process", headers=h("m.chen")).status_code == 409
+
+
+def test_csa_approval_refuses_missing_amounts(client):
+    s = client.get("/api/v2/ai/documents", headers=h("m.chen")).json()["samples"]["csa"]
+    s = {**s, "text": "\n".join(ln for ln in s["text"].splitlines() if "Independent Amount" not in ln)}
+    r = client.post("/api/v2/ai/documents/extract", headers=h("m.chen"), json=s).json()
+    assert r["fields"]["independent_amount_usd"] in (None, "")
+    resp = client.post(f"/api/v2/ai/documents/{r['doc_id']}/approve", headers=h("l.okafor"), json={})
+    assert resp.status_code == 422 and "independent_amount_usd" in resp.json()["detail"]
+    docs = client.get("/api/v2/ai/documents", headers=h("m.chen")).json()["documents"]
+    assert next(d for d in docs if d["doc_id"] == r["doc_id"])["status"] == "Pending Review"
