@@ -348,7 +348,19 @@ def approve_doc(doc_id: str, fields: dict[str, Any], user: dict[str, Any]) -> di
     require(user, DOC_APPROVE_PERM[d["doc_type"]])
     if d["uploaded_by"] == user["user_id"]:
         raise HTTPException(403, "Four-eyes control: the person who extracted a document cannot approve it")
-    applied = ""
+    if not q("UPDATE v2_documents SET status = 'Applying' WHERE doc_id = ? AND status = 'Pending Review' RETURNING doc_id", [doc_id]):
+        raise HTTPException(409, "Document is already being approved")  # claim first so one upload is applied once
+    try:
+        applied = _apply_doc(d, fields, doc_id, user)
+    except Exception:
+        x("UPDATE v2_documents SET status = 'Pending Review' WHERE doc_id = ?", [doc_id])
+        raise
+    x("UPDATE v2_documents SET extracted = ?, status = 'Approved' WHERE doc_id = ?", [json.dumps(fields), doc_id])
+    audit(user["name"], "DOC_APPROVED", "document", doc_id, {"applied": applied})
+    return {"doc_id": doc_id, "applied": applied}
+
+
+def _apply_doc(d: dict[str, Any], fields: dict[str, Any], doc_id: str, user: dict[str, Any]) -> str:
     if d["doc_type"] == "csa":
         cp = "GS-PB" if "Goldman" in (fields.get("counterparty") or "") else "MS-PB"
         x("UPDATE v2_csa_terms SET threshold_usd = ?, mta_usd = ?, independent_amount_usd = ?, notification_time = ?, source = ? WHERE counterparty_id = ?",
@@ -361,9 +373,8 @@ def approve_doc(doc_id: str, fields: dict[str, Any], user: dict[str, Any]) -> di
         applied = _apply_margin_statement(d, fields, doc_id)
     else:
         applied = _apply_confirm(fields, user)
-    x("UPDATE v2_documents SET extracted = ?, status = 'Approved' WHERE doc_id = ?", [json.dumps(fields), doc_id])
-    audit(user["name"], "DOC_APPROVED", "document", doc_id, {"applied": applied})
-    return {"doc_id": doc_id, "applied": applied}
+    return applied
+
 
 
 DOC_APPROVE_PERM = {"csa": "collateral.act", "capital_call": "nav.close", "margin": "margin.act", "confirm": "recon.act"}
