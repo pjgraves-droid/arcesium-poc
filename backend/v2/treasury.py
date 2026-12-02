@@ -260,8 +260,12 @@ def submit_payment(payment_id: str, user: dict[str, Any]) -> dict[str, Any]:
             "UPDATE v2_payments SET status = 'Pending Approval', requested_by = ? WHERE payment_id = ? AND status = 'Draft' RETURNING payment_id",
             [user["user_id"], payment_id]):
         raise HTTPException(409, "Only draft payments can be submitted")
-    appr = request_approval("PAYMENT", payment_id, f"{p['currency']} {p['amount']:,.2f} to {p['beneficiary']} ({p['purpose']})",
-                            {"payment_id": payment_id}, user, p["amount"])
+    try:
+        appr = request_approval("PAYMENT", payment_id, f"{p['currency']} {p['amount']:,.2f} to {p['beneficiary']} ({p['purpose']})",
+                                {"payment_id": payment_id}, user, p["amount"])
+    except Exception:
+        x("UPDATE v2_payments SET status = 'Draft' WHERE payment_id = ?", [payment_id])
+        raise
     x("UPDATE v2_payments SET status = 'Pending Approval', approval_id = ?, requested_by = ? WHERE payment_id = ?", [appr["approval_id"], user["user_id"], payment_id])
     return {"payment": q1("SELECT * FROM v2_payments WHERE payment_id = ?", [payment_id]), "approval": appr}
 
