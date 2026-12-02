@@ -169,7 +169,7 @@ def pretrade_check(fund: str, sec_id: str, side: str, qty: float, px: float) -> 
     for r in q("SELECT * FROM v2_compliance_rules WHERE active ORDER BY rule_id"):
         if r["scope_fund"] == "FIRM" or not _applicable(r, fund):
             continue
-        if r["rule_type"] == "restricted_list":
+        if str(r["rule_type"]).lower() == "restricted_list":
             rl = q1("SELECT * FROM v2_restricted_list WHERE sec_id = ?", [sec_id])
             blocked = rl and sign > 0 and rl["restriction"] == "No new buys"
             results.append({"rule_id": r["rule_id"], "name": r["name"], "severity": r["severity"], "before": None, "after": None,
