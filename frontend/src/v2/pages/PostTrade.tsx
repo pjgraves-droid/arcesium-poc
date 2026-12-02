@@ -169,7 +169,7 @@ export function CorpActions() {
             </Card>
             {det.data.event.election_required && !['Processed', 'Processing'].includes(det.data.event.status) && !canElect && <Note>Elections are a Portfolio Manager decision – switch to a PM persona covering every holding fund.</Note>}
             {det.data.event.election_required && !['Processed', 'Processing'].includes(det.data.event.status) && canElect && (
-              <div className="flex gap-2">{['Tender', 'Do not tender'].filter((c) => c !== det.data?.event.election_choice).map((c) => <Btn key={c} kind="ghost" busy={busy === c} onClick={() => run(c, () => post(`corporate-actions/${sel}/elect`, { choice: c }), `Election recorded: ${c}`)}>{c}</Btn>)}</div>)}
+              <div className="flex gap-2">{['Tender', 'Do not tender'].map((c) => <Btn key={c} kind="ghost" busy={busy === c} onClick={() => run(c, () => post(`corporate-actions/${sel}/elect`, { choice: c }), `Election recorded: ${c}`)}>{c}</Btn>)}</div>)}
             {!['Processed', 'Scheduled'].includes(det.data.event.status) && !(det.data.event.election_required && !det.data.event.election_choice) && (
               <Btn icon={<Zap className="w-3.5 h-3.5" />} busy={busy === 'proc'} onClick={() => run('proc', () => post<{ message?: string }>(`corporate-actions/${sel}/process`), (r) => r.message || 'Processed — receivable booked, lots adjusted, linked breaks resolved').then(() => setSel(null))}>Process event</Btn>)}
             <Note>Processing books the receivable/income journal, adjusts lots for splits, links the cash to the bank statement and auto-resolves any reconciliation break caused by the event.</Note>
