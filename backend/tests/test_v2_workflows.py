@@ -331,3 +331,4 @@ def test_margin_broker_routing_by_id(client):
 def test_charter_tender_needs_pm_covering_all_holders(client):
     assert client.post("/api/v2/corporate-actions/CA-0006/elect", json={"choice": "Tender"}, headers=h("a.kim")).status_code == 403
     assert client.post("/api/v2/corporate-actions/CA-0006/elect", json={"choice": "Tender"}, headers=h("p.shah")).status_code == 200
+    assert client.post("/api/v2/corporate-actions/CA-0006/elect", json={"choice": "Do not tender"}, headers=h("m.chen")).status_code == 403

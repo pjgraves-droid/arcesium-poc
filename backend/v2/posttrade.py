@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import HTTPException
 
 from . import accounting as A
-from .core import AS_OF, add_bdays, audit, next_id, now_iso, q, q1, rnd, x
+from .core import AS_OF, add_bdays, audit, next_id, now_iso, q, q1, require, rnd, x
 
 TRADE_COLS = ["trade_id", "version", "status", "fund", "strategy", "counterparty_id", "sec_id", "side", "quantity", "price",
               "fx_rate", "commission", "trade_date", "settle_date", "settle_status", "trader", "source", "confirm_status",
@@ -289,9 +289,11 @@ def elect_ca(ca_id: str, choice: str, user: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(409, "No election on this event")
     if ev["status"] == "Processed":
         raise HTTPException(409, "Event already processed – elections are closed")
-    outside = {t["fund"] for t in A.trades() if t["sec_id"] == ev["sec_id"]} - set(user["funds"])
-    if choice == "Tender" and outside:
-        raise HTTPException(403, f"{user['name']} cannot tender for {', '.join(sorted(outside))}")
+    if choice == "Tender" or ev["election_choice"] == "Tender":  # setting or reversing a tender sells holdings: a PM decision
+        require(user, "trade.book")
+        outside = {t["fund"] for t in A.trades() if t["sec_id"] == ev["sec_id"]} - set(user["funds"])
+        if outside:
+            raise HTTPException(403, f"{user['name']} cannot change the tender election for {', '.join(sorted(outside))}")
     x("UPDATE v2_ca_events SET election_choice = ?, status = 'Election Submitted' WHERE ca_id = ?", [choice, ca_id])
     audit(user["name"], "CA_ELECTION", "corporate_action", ca_id, {"choice": choice, "deadline": str(ev["election_deadline"])})
     return q1("SELECT * FROM v2_ca_events WHERE ca_id = ?", [ca_id])
