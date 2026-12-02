@@ -56,7 +56,7 @@ def checklist(fund: str) -> dict[str, Any]:
     last = sn[-1] if sn else None
     breaks = q("SELECT * FROM recon_breaks WHERE fund = ? AND status IN ('Open','Escalated')", [fund])
     secs_in_fund = {p["sec_id"] for p in A.positions(AS_OF, [fund])}
-    pending_ca = [c for c in q("SELECT * FROM v2_ca_events WHERE status IN ('Pending','Election Required') AND ex_date <= ?", [AS_OF]) if c["sec_id"] in secs_in_fund]
+    pending_ca = [c for c in q("SELECT * FROM v2_ca_events WHERE status <> 'Processed' AND ex_date <= ?", [AS_OF]) if c["sec_id"] in secs_in_fund]
     px = [g for g in D.golden_prices() if g["sec_id"] in secs_in_fund and g["status"] != "Validated"]
     unmatched = q("SELECT b.* FROM v2_bank_statement b JOIN v2_accounts a USING (account_id) WHERE a.fund = ? AND match_status IN ('Unmatched', 'Exception')", [fund])
     comp = [r for r in R.run_post_trade(record=False) if r["fund"] == fund and r["status"] == "Breach" and r["severity"] == "Hard"]

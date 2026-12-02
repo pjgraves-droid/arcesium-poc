@@ -300,7 +300,9 @@ def elect_ca(ca_id: str, choice: str, user: dict[str, Any]) -> dict[str, Any]:
         outside = {t["fund"] for t in A.trades() if t["sec_id"] == ev["sec_id"]} - set(user["funds"])
         if outside:
             raise HTTPException(403, f"{user['name']} cannot change the tender election for {', '.join(sorted(outside))}")
-    x("UPDATE v2_ca_events SET election_choice = ?, status = 'Election Submitted' WHERE ca_id = ?", [choice, ca_id])
+    if not q("UPDATE v2_ca_events SET election_choice = ?, status = 'Election Submitted' "
+             "WHERE ca_id = ? AND status NOT IN ('Processed', 'Processing') RETURNING ca_id", [choice, ca_id]):
+        raise HTTPException(409, "Event already processed – elections are closed")
     audit(user["name"], "CA_ELECTION", "corporate_action", ca_id, {"choice": choice, "deadline": str(ev["election_deadline"])})
     return q1("SELECT * FROM v2_ca_events WHERE ca_id = ?", [ca_id])
 
