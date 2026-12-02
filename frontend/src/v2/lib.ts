@@ -43,6 +43,16 @@ async function handle<T>(res: Response): Promise<T> {
   return (ct.includes('json') ? res.json() : res.text()) as Promise<T>;
 }
 
+export async function download(exportId: string): Promise<void> {
+  const r = await fetch(`/api/v2/platform/exports/${exportId}/download`, { headers: { 'X-User-ID': currentUser } });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  const name = /filename="?([^";]+)/.exec(r.headers.get('content-disposition') || '')?.[1] || exportId;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(await r.blob());
+  a.download = name;
+  a.click();
+}
+
 export const get = <T,>(path: string) => fetch(`/api/v2/${path}`, { headers: { 'X-User-ID': currentUser } }).then((r) => handle<T>(r));
 export const post = <T,>(path: string, body?: unknown) =>
   fetch(`/api/v2/${path}`, {

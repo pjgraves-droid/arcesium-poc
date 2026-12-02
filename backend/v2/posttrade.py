@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import HTTPException
 
 from . import accounting as A
-from .core import AS_OF, add_bdays, audit, next_id, now_iso, q, q1, rnd, x
+from .core import AS_OF, USERS, add_bdays, audit, next_id, now_iso, q, q1, require, rnd, x
 
 TRADE_COLS = ["trade_id", "version", "status", "fund", "strategy", "counterparty_id", "sec_id", "side", "quantity", "price",
               "fx_rate", "commission", "trade_date", "settle_date", "settle_status", "trader", "source", "confirm_status",
@@ -51,7 +51,7 @@ def book_trade(req: dict[str, Any], user: dict[str, Any], pretrade) -> dict[str,
     px = req.get("price") or sec["market_price"]
     checks = pretrade(req["fund"], req["sec_id"], req["side"], float(req["quantity"]), px)
     hard = [c for c in checks["results"] if c["outcome"] == "Block"]
-    if hard and not req.get("override_reason"):
+    if hard:  # hard limits are not overridable at the ticket; breaches go through the compliance waiver workflow
         audit(user["name"], "PRETRADE_BLOCKED", "trade", req["sec_id"], {"fund": req["fund"], "rules": [c["rule_id"] for c in hard]})
         raise HTTPException(422, detail={"message": "Pre-trade compliance blocked this order", "checks": checks})
     tid = next_id("v2_trades", "trade_id", "T-", 5)
@@ -219,24 +219,40 @@ def process_ca(ca_id: str, user: dict[str, Any]) -> dict[str, Any]:
     ev = q1("SELECT * FROM v2_ca_events WHERE ca_id = ?", [ca_id])
     if not ev:
         raise HTTPException(404, "Not found")
-    if ev["status"] == "Processed":
-        raise HTTPException(409, "Already processed")
+    if ev["status"] in ("Processed", "Processing"):
+        raise HTTPException(409, f"Already {ev['status'].lower()}")
     if ev["election_required"] and not ev["election_choice"]:
         raise HTTPException(409, "Election required before processing")
     if ev["event_type"] == "Stock Split" and ev["ex_date"] > AS_OF:
         raise HTTPException(409, f"Split effective {ev['ex_date'].isoformat()} – cannot process before ex-date")
-    lk = max((d for d in (locked_through(f) for f in {e["fund"] for e in entitlements(ca_id)}) if d), default=None)
+    holders = {e["fund"] for e in entitlements(ca_id)}
+    if ev["election_required"]:  # holdings may have changed since the election: the elector must still cover every holder
+        last = q1("SELECT actor FROM v2_audit_chain WHERE action = 'CA_ELECTION' AND entity_id = ? ORDER BY seq DESC LIMIT 1", [ca_id])
+        elector = next((u for u in USERS if last and u["name"] == last["actor"]), None)
+        uncovered = holders - set(elector["funds"] if elector else [])
+        if uncovered:
+            raise HTTPException(409, f"Election must be re-confirmed by a PM covering {', '.join(sorted(uncovered))}")
+    lk = max((d for d in (locked_through(f) for f in holders) if d), default=None)
     if lk and ev["ex_date"] <= lk:
         raise HTTPException(409, f"Ex-date {ev['ex_date'].isoformat()} falls in a locked period (locked through {lk.isoformat()}) – reopen the period or book as a prior-period adjustment")
-    ents = entitlements(ca_id)
-    rows = []
-    for e in ents:
-        eid = next_id("v2_ca_entitlements", "ent_id", "ENT-", 5)
-        x("INSERT INTO v2_ca_entitlements VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-          [eid, ca_id, e["fund"], e["sec_id"], e["qty"], e["gross_amount"], e["withholding"], e["net_amount"], e["currency"],
-           e["net_usd"], "Booked", now_iso()])
-        rows.append(eid)
-    x("UPDATE v2_ca_events SET status = 'Processed' WHERE ca_id = ?", [ca_id])
+    if not q("UPDATE v2_ca_events SET status = 'Processing' WHERE ca_id = ? AND status = ? "
+             "AND election_choice IS NOT DISTINCT FROM ? RETURNING ca_id", [ca_id, ev["status"], ev["election_choice"]]):
+        raise HTTPException(409, "Event changed or is already being processed – refresh and retry")  # claim first so concurrent requests cannot book twice
+    try:
+        ents = entitlements(ca_id)
+        rows = []
+        for e in ents:
+            eid = next_id("v2_ca_entitlements", "ent_id", "ENT-", 5)
+            x("INSERT INTO v2_ca_entitlements VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+              [eid, ca_id, e["fund"], e["sec_id"], e["qty"], e["gross_amount"], e["withholding"], e["net_amount"], e["currency"],
+               e["net_usd"], "Booked", now_iso()])
+            rows.append(eid)
+        if ev["event_type"] == "Tender Offer" and ev["election_choice"] == "Tender":
+            _book_tender_disposals(ev, ents, user)
+        x("UPDATE v2_ca_events SET status = 'Processed' WHERE ca_id = ?", [ca_id])
+    except Exception:
+        x("UPDATE v2_ca_events SET status = ? WHERE ca_id = ?", [ev["status"], ca_id])
+        raise
     # book receivable to the cash ledger so cash recs can match the custodian payment
     if ev["event_type"] in ("Cash Dividend", "Coupon"):
         for e in ents:
@@ -251,6 +267,22 @@ def process_ca(ca_id: str, user: dict[str, Any]) -> dict[str, Any]:
                                                                   "net_usd": rnd(sum(e["net_usd"] for e in ents))})
     A.bump()
     return {"ca": q1("SELECT * FROM v2_ca_events WHERE ca_id = ?", [ca_id]), "entitlements": entitlements(ca_id), "resolved_breaks": resolved}
+
+
+def _book_tender_disposals(ev: dict[str, Any], ents: list[dict[str, Any]], user: dict[str, Any]) -> None:
+    """Tendered holdings leave the book at the tender price; proceeds settle on the pay date via the trade."""
+    ts = now_iso()
+    for e in ents:
+        if e["qty"] <= 0:
+            continue
+        orig = q1("SELECT strategy, counterparty_id FROM v2_trades WHERE fund = ? AND sec_id = ? AND status = 'Active' ORDER BY trade_date DESC LIMIT 1",
+                  [e["fund"], e["sec_id"]]) or {}
+        tid = next_id("v2_trades", "trade_id", "T-", 5)
+        x(f"INSERT INTO v2_trades VALUES ({','.join('?' * 21)})", [
+            tid, 1, "Active", e["fund"], orig.get("strategy") or "Credit", orig.get("counterparty_id") or "GS-PB", e["sec_id"], "SELL",
+            float(e["qty"]), float(ev["rate"]), A.fxr(ev["currency"], AS_OF), 0.0, max(AS_OF, ev["ex_date"]), ev["pay_date"], "Pending",
+            user["name"], f"Corporate action {ev['ca_id']} (tender)", "Matched", ts, ts, ""])
+        _snapshot(tid, "NEW", user)
 
 
 def _resolve_linked_breaks(ev: dict[str, Any], user: dict[str, Any]) -> list[str]:
@@ -269,7 +301,16 @@ def elect_ca(ca_id: str, choice: str, user: dict[str, Any]) -> dict[str, Any]:
     ev = q1("SELECT * FROM v2_ca_events WHERE ca_id = ?", [ca_id])
     if not ev or not ev["election_required"]:
         raise HTTPException(409, "No election on this event")
-    x("UPDATE v2_ca_events SET election_choice = ?, status = 'Election Submitted' WHERE ca_id = ?", [choice, ca_id])
+    if ev["status"] in ("Processed", "Processing"):
+        raise HTTPException(409, "Event already processed – elections are closed")
+    require(user, "trade.book")
+    outside = {e["fund"] for e in entitlements(ca_id)} - set(user["funds"])  # only funds holding on the ex-date
+    if outside:
+        raise HTTPException(403, f"{user['name']} cannot change the tender election for {', '.join(sorted(outside))}")
+    if not q("UPDATE v2_ca_events SET election_choice = ?, status = 'Election Submitted' "
+             "WHERE ca_id = ? AND status NOT IN ('Processed', 'Processing') AND election_choice IS NOT DISTINCT FROM ? RETURNING ca_id",
+             [choice, ca_id, ev["election_choice"]]):
+        raise HTTPException(409, "Election changed or event processed meanwhile – refresh and retry")
     audit(user["name"], "CA_ELECTION", "corporate_action", ca_id, {"choice": choice, "deadline": str(ev["election_deadline"])})
     return q1("SELECT * FROM v2_ca_events WHERE ca_id = ?", [ca_id])
 
@@ -279,13 +320,13 @@ def elect_ca(ca_id: str, choice: str, user: dict[str, Any]) -> dict[str, Any]:
 def cash_recon_view() -> dict[str, Any]:
     stm = q("SELECT b.*, a.fund FROM v2_bank_statement b JOIN v2_accounts a USING (account_id) ORDER BY value_date DESC, stmt_id")
     led = q("SELECT * FROM v2_cash_ledger ORDER BY value_date DESC, entry_id")
-    matched = sum(1 for s in stm if s["match_status"] != "Unmatched")
+    matched = sum(1 for s in stm if s["match_status"] not in ("Unmatched", "Exception"))
     return {"statement": stm, "ledger": led, "matched": matched, "total": len(stm),
-            "unmatched_value_usd": rnd(sum(abs(s["amount"]) * A.fxr(s["currency"], AS_OF) for s in stm if s["match_status"] == "Unmatched"))}
+            "unmatched_value_usd": rnd(sum(abs(s["amount"]) * A.fxr(s["currency"], AS_OF) for s in stm if s["match_status"] in ("Unmatched", "Exception")))}
 
 
 def run_cash_match(user: dict[str, Any], tolerance: float = 1.0) -> dict[str, Any]:
-    stm = q("SELECT * FROM v2_bank_statement WHERE match_status = 'Unmatched' ORDER BY value_date")
+    stm = q("SELECT * FROM v2_bank_statement WHERE match_status IN ('Unmatched', 'Exception') ORDER BY value_date")
     led = q("SELECT * FROM v2_cash_ledger WHERE status = 'Expected' ORDER BY value_date")
     used: set[str] = set()
     results = {"exact": 0, "tolerance": 0, "many_to_one": 0, "unmatched": 0}
@@ -296,6 +337,9 @@ def run_cash_match(user: dict[str, Any], tolerance: float = 1.0) -> dict[str, An
         for e in entries:
             used.add(e["entry_id"])
             x("UPDATE v2_cash_ledger SET status = 'Matched' WHERE entry_id = ?", [e["entry_id"]])
+        if s["match_status"] == "Exception":
+            x("UPDATE v2_exceptions SET status = 'Resolved', resolution = ?, updated_at = ? WHERE entity_ref = ? AND status <> 'Resolved'",
+              [f"Matched by {rule}", now_iso(), s["stmt_id"]])
 
     for s in stm:
         cands = [e for e in led if e["entry_id"] not in used and e["account_id"] == s["account_id"] and e["currency"] == s["currency"]]
@@ -305,7 +349,8 @@ def run_cash_match(user: dict[str, Any], tolerance: float = 1.0) -> dict[str, An
             mark(s, [e], "R1 Exact amount + account (±3d)", 99.0 if e["value_date"] == s["value_date"] else 93.0)
             results["exact"] += 1
             continue
-        tol = [e for e in cands if abs(e["amount"] - s["amount"]) <= max(tolerance, abs(s["amount"]) * 0.0001) and e["value_date"] == s["value_date"]]
+        tol = [] if s["match_status"] == "Exception" else [  # flagged lines need an exact or netting match
+            e for e in cands if abs(e["amount"] - s["amount"]) <= min(max(tolerance, abs(s["amount"]) * 0.0001), 100.0) and e["value_date"] == s["value_date"]]
         if tol:
             mark(s, [tol[0]], f"R2 Amount within tolerance (Δ {s['amount'] - tol[0]['amount']:+,.2f})", 88.0)
             results["tolerance"] += 1
@@ -332,6 +377,8 @@ def run_cash_match(user: dict[str, Any], tolerance: float = 1.0) -> dict[str, An
 def create_cash_exception(stmt_id: str, user: dict[str, Any]) -> dict[str, Any]:
     from . import workflow
     s = q1("SELECT b.*, a.fund FROM v2_bank_statement b JOIN v2_accounts a USING (account_id) WHERE stmt_id = ?", [stmt_id])
+    if not s:
+        raise HTTPException(404, "Statement line not found")
     exc = workflow.open_exception("Cash Break", "Cash Recon", f"Unmatched {s['currency']} {s['amount']:,.2f} – {s['narrative']}",
                                   s["fund"], stmt_id, abs(s["amount"]) * A.fxr(s["currency"], AS_OF), user)
     x("UPDATE v2_bank_statement SET match_status = 'Exception' WHERE stmt_id = ?", [stmt_id])
@@ -357,7 +404,23 @@ def process_deriv_event(event_id: str, user: dict[str, Any]) -> dict[str, Any]:
     ev = q1("SELECT * FROM v2_deriv_events WHERE event_id = ?", [event_id])
     if not ev:
         raise HTTPException(404, "Not found")
-    x("UPDATE v2_deriv_events SET status = 'Settled' WHERE event_id = ?", [event_id])
+    if ev["status"] != "Upcoming" or not q(
+            "UPDATE v2_deriv_events SET status = 'Processing' WHERE event_id = ? AND status = 'Upcoming' RETURNING event_id", [event_id]):
+        raise HTTPException(409, f"Event already {ev['status']}")
+    try:
+        pos = q1("SELECT fund FROM positions WHERE sec_id = ? LIMIT 1", [ev["sec_id"]])
+        ev["est_cashflow_usd"] = next((r["est_cashflow_usd"] for r in deriv_calendar() if r["event_id"] == event_id), None) or ev["est_cashflow_usd"]
+        if ev["est_cashflow_usd"] and pos:
+            acct = q1("SELECT account_id FROM v2_accounts WHERE fund = ? AND currency = 'USD' LIMIT 1", [pos["fund"]]) or \
+                q1("SELECT account_id FROM v2_accounts WHERE fund = ? LIMIT 1", [pos["fund"]])
+            cid = next_id("v2_cash_ledger", "entry_id", "CL-", 5)
+            x("INSERT INTO v2_cash_ledger VALUES (?,?,?,?,?,?,?,?,?,?)",
+              [cid, pos["fund"], acct["account_id"], ev["event_date"], ev["est_cashflow_usd"], "USD", "OTC Lifecycle", event_id,
+               f"{ev['event_type']} – {ev['description']}", "Expected"])
+        x("UPDATE v2_deriv_events SET status = 'Processed', est_cashflow_usd = ? WHERE event_id = ?", [ev["est_cashflow_usd"], event_id])
+    except Exception:
+        x("UPDATE v2_deriv_events SET status = 'Upcoming' WHERE event_id = ?", [event_id])
+        raise
     audit(user["name"], "DERIV_EVENT_PROCESSED", "derivative_event", event_id, {"type": ev["event_type"], "cashflow": ev["est_cashflow_usd"]})
     return q1("SELECT * FROM v2_deriv_events WHERE event_id = ?", [event_id])
 

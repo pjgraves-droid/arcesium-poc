@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable
 
@@ -117,6 +118,7 @@ USERS: list[dict[str, Any]] = [
     {"user_id": "r.alvarez", "name": "Rosa Alvarez", "title": "Chief Compliance Officer", "role": "Compliance Officer", "funds": FUNDS},
     {"user_id": "a.kim", "name": "Alex Kim", "title": "Portfolio Manager, Multi-Strat", "role": "Portfolio Manager",
      "funds": ["Meridian Multi-Strat LP"]},
+    {"user_id": "p.shah", "name": "Priya Shah", "title": "Chief Investment Officer", "role": "Portfolio Manager", "funds": FUNDS},
     {"user_id": "j.wright", "name": "James Wright", "title": "Investor Relations", "role": "Investor Relations (Read-only)",
      "funds": ["Meridian Private Credit I"]},
 ]
@@ -124,7 +126,7 @@ USER_MAP = {u["user_id"]: u for u in USERS}
 
 
 def current_user(x_user_id: str | None = Header(default=None)) -> dict[str, Any]:
-    uid = x_user_id or "m.chen"
+    uid = x_user_id or "j.wright"  # demo personas, not authentication: no header → least-privileged read-only persona
     user = USER_MAP.get(uid)
     if not user:
         raise HTTPException(status_code=401, detail=f"Unknown user '{uid}'")
@@ -227,10 +229,34 @@ APPROVAL_RULES: dict[str, dict[str, Any]] = {
 }
 
 _approval_handlers: dict[str, Callable[[dict[str, Any], dict[str, Any]], str]] = {}
+_rejection_handlers: dict[str, Callable[[dict[str, Any], dict[str, Any]], str]] = {}
 
 
-def register_approval_handler(kind: str, fn: Callable[[dict[str, Any], dict[str, Any]], str]) -> None:
+def register_approval_handler(kind: str, fn: Callable[[dict[str, Any], dict[str, Any]], str],
+                              on_reject: Callable[[dict[str, Any], dict[str, Any]], str] | None = None) -> None:
     _approval_handlers[kind] = fn
+    if on_reject:
+        _rejection_handlers[kind] = on_reject
+
+
+_SQL_FILE_ACCESS = re.compile(
+    r"\b(read_\w+|\w+_scan|glob|sniff_csv|query_table|getenv|duckdb_\w+|current_setting|pragma_\w+)\s*\("
+    r"|\b(from|join)\s+'"
+    r"|\b(https?|s3|gcs|az|hf)://",
+    re.I,
+)
+
+
+_SQL_LITERAL = re.compile(r"'([^']*)'")
+_SQL_PATHLIKE = re.compile(r"/|\\\\|\.(csv|tsv|parquet|json|ndjson|txt|duckdb|db|gz|xlsx?)", re.I)
+
+
+def assert_sandboxed_sql(sql: str) -> None:
+    """Analyst SQL may only read catalog tables: no file, URL or system-function access."""
+    if len(sql) > 20_000:
+        raise HTTPException(status_code=400, detail="Query too long (20,000 character limit)")
+    if _SQL_FILE_ACCESS.search(sql) or any(_SQL_PATHLIKE.search(m) for m in _SQL_LITERAL.findall(sql)):
+        raise HTTPException(status_code=400, detail="Only governed catalog tables can be queried (file, URL and system functions are blocked)")
 
 
 def request_approval(kind: str, entity_id: str, summary: str, payload: dict[str, Any], user: dict[str, Any],
@@ -254,11 +280,16 @@ def decide_approval(approval_id: str, decision: str, comment: str, user: dict[st
     require(user, rule["approve_perm"])
     if appr["requested_by"] == user["user_id"]:
         raise HTTPException(status_code=403, detail="Four-eyes control: the requester cannot approve their own request")
+    if not q("UPDATE v2_approvals SET status = 'Deciding' WHERE approval_id = ? AND status = 'Pending' RETURNING approval_id", [approval_id]):
+        raise HTTPException(status_code=409, detail="Approval is already being decided")  # claim first so concurrent decisions cannot both apply
     outcome = ""
-    if decision == "Approved":
-        handler = _approval_handlers.get(appr["kind"])
+    handler = (_approval_handlers if decision == "Approved" else _rejection_handlers if decision == "Rejected" else {}).get(appr["kind"])
+    try:
         if handler:
             outcome = handler(json.loads(appr["payload"]), user)
+    except Exception:
+        x("UPDATE v2_approvals SET status = 'Pending' WHERE approval_id = ?", [approval_id])
+        raise
     x(
         "UPDATE v2_approvals SET status = ?, decided_by = ?, decided_at = ?, comment = ?, outcome = ? WHERE approval_id = ?",
         [decision, user["user_id"], now_iso(), comment, outcome, approval_id],

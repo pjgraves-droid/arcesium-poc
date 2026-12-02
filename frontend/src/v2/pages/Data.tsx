@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Download, GitBranch, Play, Plus, Webhook } from 'lucide-react';
-import { musd, num, pct, post, short, ts, usd, useAction, useGet } from '../lib';
+import { download, musd, num, pct, post, short, ts, usd, useAction, useGet } from '../lib';
 import { Btn, C, Card, Drawer, ErrorBox, Feature, Field, inputCls, KV, Kpi, Loading, Note, Pill, Signed, Table, Tabs } from '../ui';
 
 type Run = { run_id: string; started_at: string; duration_ms: number; rows_in: number; rows_loaded: number; rows_rejected: number; status: string; message: string };
@@ -213,11 +213,11 @@ export function Lineage() {
               <div className="space-y-2.5">
                 <Field label="Dataset"><select className={inputCls} value={ds} onChange={(e) => setDs(e.target.value)}>{ex.data.datasets.map((d) => <option key={d}>{d}</option>)}</select></Field>
                 <Field label="Format"><select className={inputCls} value={fmt} onChange={(e) => setFmt(e.target.value)}>{['parquet', 'csv', 'json'].map((d) => <option key={d}>{d}</option>)}</select></Field>
-                <Btn icon={<Download className="w-3.5 h-3.5" />} busy={busy === 'e'} onClick={() => run('e', () => post<{ export_id: string; rows: number; download: string }>('platform/exports', { dataset: ds, format: fmt }), (r) => `${r.export_id}: ${r.rows} rows ready`).then((r) => r && window.open(r.download, '_blank'))}>Export & download</Btn>
+                <Btn icon={<Download className="w-3.5 h-3.5" />} busy={busy === 'e'} onClick={() => run('e', () => post<{ export_id: string; rows: number; download: string }>('platform/exports', { dataset: ds, format: fmt }), (r) => `${r.export_id}: ${r.rows} rows ready`).then((r) => r && download(r.export_id))}>Export & download</Btn>
                 <Note>Snowflake / Databricks share targets and the REST API (<a className="underline" href="/docs" target="_blank" rel="noreferrer">OpenAPI docs</a>) expose the same governed datasets.</Note>
               </div>
             </Card>
-            <Card className="xl:col-span-2" title="Export history" pad={false}><Table rows={ex.data.exports} empty="No exports yet" cols={[{ key: 'export_id', label: 'ID', render: (r) => <b>{r.export_id}</b> }, { key: 'dataset', label: 'Dataset' }, { key: 'format', label: 'Format' }, { key: 'rows', label: 'Rows', align: 'right' }, { key: 'b', label: 'Size', align: 'right', render: (r) => `${(r.bytes / 1024).toFixed(1)} KB` }, { key: 'created_by', label: 'By' }, { key: 'd', label: '', render: (r) => <a className="text-[11px] font-semibold text-[#B06C49]" href={`/api/v2/platform/exports/${r.export_id}/download`}>Download</a> }]} /></Card>
+            <Card className="xl:col-span-2" title="Export history" pad={false}><Table rows={ex.data.exports} empty="No exports yet" cols={[{ key: 'export_id', label: 'ID', render: (r) => <b>{r.export_id}</b> }, { key: 'dataset', label: 'Dataset' }, { key: 'format', label: 'Format' }, { key: 'rows', label: 'Rows', align: 'right' }, { key: 'b', label: 'Size', align: 'right', render: (r) => `${(r.bytes / 1024).toFixed(1)} KB` }, { key: 'created_by', label: 'By' }, { key: 'd', label: '', render: (r) => <button className="text-[11px] font-semibold text-[#B06C49]" onClick={() => download(r.export_id)}>Download</button> }]} /></Card>
           </div>
           <Card title={<span className="flex items-center gap-2"><Webhook className="w-3.5 h-3.5" />Webhooks</span>} subtitle="Break escalations, NAV locks, approvals and compliance breaches are pushed to subscribers" actions={<Btn small kind="ghost" busy={busy === 'w'} onClick={() => run('w', () => post('platform/webhooks/test', { topic: 'recon.break.escalated' }), 'Test event dispatched')}>Send test event</Btn>} pad={false}>
             <Table rows={ex.data.webhooks} rowKey={(r) => r.webhook_id} cols={[{ key: 'name', label: 'Subscriber', render: (r) => <b>{r.name}</b> }, { key: 'url', label: 'Endpoint', render: (r) => <code className="text-[10.5px]">{r.url}</code> }, { key: 'events', label: 'Events', render: (r) => <span className="text-[10.5px] text-[#5C646B]">{r.events}</span> }, { key: 'a', label: '', render: (r) => <Pill tone={r.active ? 'ok' : 'neutral'}>{r.active ? 'Active' : 'Paused'}</Pill> }]} />

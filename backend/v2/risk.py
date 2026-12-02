@@ -22,8 +22,22 @@ def _fund_nav(fund: str) -> float:
     return n["nav"] if n else 1.0
 
 
+RULE_TYPES = {
+    "issuer_concentration": "Issuer concentration (% NAV, parent look-through)",
+    "sector_concentration": "Sector concentration (% NAV) – needs sector parameter",
+    "gross_leverage": "Gross leverage (x NAV)",
+    "counterparty_concentration": "Counterparty concentration (% gross)",
+    "liquidity_floor": "Liquidity floor (% NAV liquidating ≤5d)",
+    "esg_exclusion": "ESG exclusion (thermal coal revenue %)",
+    "short_exposure": "Gross short exposure (% NAV)",
+    "min_cash": "Minimum cash (% NAV)",
+    "restricted_list": "Restricted list",
+    "firm_issuer": "Firm-wide issuer concentration (% firm NAV)",
+}
+
+
 def _metrics(fund: str, rule: dict[str, Any], pos: list[dict[str, Any]], nav: float, extra_cash: float = 0.0) -> tuple[float, str]:
-    rt = rule["rule_type"]
+    rt = str(rule["rule_type"]).lower()
     if rt in ("issuer_concentration", "firm_issuer"):
         by: dict[str, float] = defaultdict(float)
         names = {}
@@ -69,7 +83,7 @@ def _metrics(fund: str, rule: dict[str, Any], pos: list[dict[str, Any]], nav: fl
     if rt == "restricted_list":
         held = [p["ticker"] for p in pos if p["sec_id"] in {r["sec_id"] for r in q("SELECT sec_id FROM v2_restricted_list WHERE restriction = 'No new buys'")}]
         return 0.0, ", ".join(held) + " held (pre-existing – no new buys)" if held else "None held"
-    return 0.0, ""
+    raise HTTPException(400, f"Unsupported rule type '{rt}'")
 
 
 def _sec(sid: str) -> dict[str, Any]:
@@ -77,9 +91,10 @@ def _sec(sid: str) -> dict[str, Any]:
 
 
 def _status(rule: dict[str, Any], metric: float) -> str:
-    if rule["rule_type"] == "restricted_list":
+    rt = str(rule["rule_type"]).lower()
+    if rt == "restricted_list":
         return "Pass"
-    lower_bound = rule["rule_type"] in ("liquidity_floor", "min_cash")
+    lower_bound = rt in ("liquidity_floor", "min_cash")
     thr = rule["threshold"]
     if lower_bound:
         if metric < thr:
@@ -95,7 +110,8 @@ def _applicable(rule: dict[str, Any], fund: str) -> bool:
         return True
     if rule["scope_fund"] != "ALL_FUNDS":
         return False
-    override = q1("SELECT rule_id FROM v2_compliance_rules WHERE active AND rule_type = ? AND scope_fund = ?", [rule["rule_type"], fund])
+    override = q1("SELECT rule_id FROM v2_compliance_rules WHERE active AND lower(rule_type) = lower(?) AND scope_fund = ? AND COALESCE(param, '') = COALESCE(?, '')",
+                  [rule["rule_type"], fund, rule.get("param")])
     return override is None
 
 
@@ -153,7 +169,7 @@ def pretrade_check(fund: str, sec_id: str, side: str, qty: float, px: float) -> 
     for r in q("SELECT * FROM v2_compliance_rules WHERE active ORDER BY rule_id"):
         if r["scope_fund"] == "FIRM" or not _applicable(r, fund):
             continue
-        if r["rule_type"] == "restricted_list":
+        if str(r["rule_type"]).lower() == "restricted_list":
             rl = q1("SELECT * FROM v2_restricted_list WHERE sec_id = ?", [sec_id])
             blocked = rl and sign > 0 and rl["restriction"] == "No new buys"
             results.append({"rule_id": r["rule_id"], "name": r["name"], "severity": r["severity"], "before": None, "after": None,
@@ -163,7 +179,7 @@ def pretrade_check(fund: str, sec_id: str, side: str, qty: float, px: float) -> 
         after, detail = _metrics(fund, r, pos, nav, extra_cash=-delta_mv)
         before = base.get(r["rule_id"], {}).get("metric", 0.0)
         st = _status(r, after)
-        worse = (after > before) if r["rule_type"] not in ("liquidity_floor", "min_cash") else (after < before)
+        worse = (after > before) if str(r["rule_type"]).lower() not in ("liquidity_floor", "min_cash") else (after < before)
         outcome = "Pass" if st == "Pass" or not worse else ("Block" if st == "Breach" and r["severity"] == "Hard" else "Warn")
         results.append({"rule_id": r["rule_id"], "name": r["name"], "severity": r["severity"], "before": rnd(before, 2),
                         "after": rnd(after, 2), "threshold": r["threshold"], "outcome": outcome, "detail": detail})
@@ -197,14 +213,26 @@ def _waiver_handler(payload: dict[str, Any], user: dict[str, Any]) -> str:
     return f"Breach {payload['breach_id']} waived"
 
 
+def _waiver_reject_handler(payload: dict[str, Any], user: dict[str, Any]) -> str:
+    x("UPDATE v2_compliance_breaches SET status = 'Open', updated_by = ? WHERE breach_id = ?", [user["name"], payload["breach_id"]])
+    return f"Waiver for {payload['breach_id']} rejected – breach reopened"
+
+
 def rules() -> list[dict[str, Any]]:
     return q("SELECT * FROM v2_compliance_rules ORDER BY rule_id")
 
 
 def upsert_rule(body: dict[str, Any], user: dict[str, Any]) -> dict[str, Any]:
+    rt = str(body.get("rule_type", "")).strip().lower()
+    if rt not in RULE_TYPES:
+        raise HTTPException(400, f"Unsupported rule type '{body.get('rule_type')}'. Supported: {', '.join(RULE_TYPES)}")
+    if rt == "sector_concentration" and not body.get("param"):
+        raise HTTPException(400, "Sector concentration rules need a sector parameter")
+    if body.get("severity", "Soft") not in ("Hard", "Soft"):
+        raise HTTPException(400, "Severity must be Hard or Soft")
     rid = body.get("rule_id") or next_id("v2_compliance_rules", "rule_id", "CR-", 3)
     x("INSERT OR REPLACE INTO v2_compliance_rules VALUES (?,?,?,?,?,?,?,?,?,?)",
-      [rid, body["name"], body["rule_type"], body.get("scope_fund", "ALL_FUNDS"), body.get("param"), float(body["threshold"]),
+      [rid, body["name"], rt, body.get("scope_fund", "ALL_FUNDS"), body.get("param"), float(body["threshold"]),
        float(body.get("warn_pct", 90)), body.get("severity", "Soft"), body.get("description", ""), bool(body.get("active", True))])
     audit(user["name"], "COMPLIANCE_RULE_SAVED", "compliance_rule", rid, body)
     return q1("SELECT * FROM v2_compliance_rules WHERE rule_id = ?", [rid])
@@ -223,6 +251,19 @@ def _returns_matrix(days_back: int = 250) -> tuple[list[date], dict[str, list[fl
         lv = [A.price(sid, d) * A.fxr(s["currency"], d) for d in days]
         out[sid] = [(b / a - 1) if a else 0.0 for a, b in zip(lv, lv[1:])]
     return days[1:], out
+
+
+BACKTEST_WINDOW = 125
+
+
+def _backtest(pnl: list[float]) -> int:
+    """Out-of-sample: each day's loss vs the 99% VaR estimated from the preceding window only."""
+    exc = 0
+    for i in range(BACKTEST_WINDOW, len(pnl)):
+        w = sorted(pnl[i - BACKTEST_WINDOW:i])
+        if -pnl[i] > -w[int(len(w) * 0.01)]:
+            exc += 1
+    return exc
 
 
 def var_report(funds: list[str]) -> dict[str, Any]:
@@ -245,7 +286,7 @@ def var_report(funds: list[str]) -> dict[str, Any]:
         comp.sort(key=lambda c: -abs(c["component_var_usd"]))
         res.append({"fund": f, "nav_usd": rnd(nav), "hist_var_99_usd": rnd(v99), "hist_var_95_usd": rnd(v95), "es_975_usd": rnd(es),
                     "param_var_99_usd": rnd(2.326 * sd), "var_99_pct_nav": rnd(v99 / nav * 100, 2),
-                    "pnl_distribution": _histogram(pnl), "backtest_exceptions": sum(1 for v in pnl[-250:] if -v > v99),
+                    "pnl_distribution": _histogram(pnl), "backtest_exceptions": _backtest(pnl), "backtest_days": max(0, len(pnl) - BACKTEST_WINDOW),
                     "component_var": comp[:8]})
     return {"as_of": AS_OF.isoformat(), "method": "Historical simulation, 250d full revaluation (linear), 1-day horizon", "funds": res}
 
@@ -429,7 +470,10 @@ def regulatory() -> dict[str, Any]:
         if p["quantity"] >= 0:
             continue
         s = _sec(p["sec_id"])
-        shares_out = q1("SELECT shares_outstanding FROM v2_sec_ext WHERE sec_id = ?", [p["sec_id"]])["shares_outstanding"]
+        ext = q1("SELECT shares_outstanding FROM v2_sec_ext WHERE sec_id = ?", [p["sec_id"]])
+        shares_out = ext["shares_outstanding"] if ext else None
+        if not shares_out:
+            continue  # short-position regimes apply to listed shares only
         pct = -p["quantity"] / shares_out * 100
         if s["currency"] == "AUD":
             regime, rep = "ASIC RG 196 (Corporations Act s1020AB)", -p["market_value_usd"] / 0.652 > 100_000 or pct > 0.01

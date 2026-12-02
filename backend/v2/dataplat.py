@@ -14,7 +14,7 @@ from typing import Any
 from fastapi import HTTPException
 
 from . import accounting as A
-from .core import AS_OF, add_bdays, audit, next_id, now_iso, q, q1, request_approval, rnd, x
+from .core import AS_OF, add_bdays, assert_sandboxed_sql, audit, next_id, now_iso, q, q1, request_approval, rnd, x
 
 EXPORT_DIR = Path(__file__).resolve().parent.parent / "exports"
 
@@ -52,7 +52,15 @@ def positions_as_known(valid_date: date, known_at: str) -> list[dict[str, Any]]:
     pxs = {}
     for (f, sid) in book:
         bt = bitemporal_price(sid, valid_date, known_at)["value"]
-        pxs[sid] = bt["price"] if bt else A.price(sid, valid_date)
+        if bt:
+            pxs[sid] = bt["price"]
+        elif not q1("SELECT 1 AS y FROM v2_bt_prices WHERE sec_id = ? AND valid_date = ?", [sid, valid_date]):
+            known_day = date.fromisoformat(str(known_at)[:10]) if known_at else valid_date
+            pxs[sid] = A.price(sid, min(valid_date, known_day))  # unversioned close, never later than the cutoff
+        else:  # every version of this date was recorded after known_at
+            prior = q1("SELECT price FROM v2_bt_prices WHERE sec_id = ? AND valid_date < ? AND recorded_at <= ? ORDER BY valid_date DESC, recorded_at DESC LIMIT 1",
+                       [sid, valid_date, known_at])
+            pxs[sid] = prior["price"] if prior else A.price(sid, valid_date - timedelta(days=1))
     secs = A.ref()["secs"]
     return [{"fund": f, "sec_id": sid, "ticker": secs[sid]["ticker"], "quantity": qn, "price": rnd(pxs[sid], 4),
              "market_value_usd": rnd(qn * pxs[sid] * A.fxr(secs[sid]["currency"], valid_date))} for (f, sid), qn in book.items() if abs(qn) > 1e-9]
@@ -99,8 +107,11 @@ def run_connector(connector_id: str, user: dict[str, Any]) -> dict[str, Any]:
         cp = c["counterparty_id"]
         feed = q("SELECT * FROM external_feeds WHERE counterparty_id = ?", [cp])
         rows_in = len(feed)
+        settled = _settled_book()
         with v1db._DB_LOCK:
             conn = v1db.get_conn()
+            for (f, sid), qty in settled.items():  # reconcile the live (amended) trade book, settlement basis
+                conn.execute("UPDATE positions SET quantity = ? WHERE fund = ? AND sec_id = ?", [qty, f, sid])
             conn.execute("UPDATE external_feeds SET feed_timestamp = ? WHERE counterparty_id = ?", [now_iso(), cp])
             recon = v1db.run_reconciliation(conn, actor=f"{user['name']} via {connector_id}")
         msg = f"{rows_in} positions normalised via {len(q('SELECT * FROM v2_mappings WHERE connector_id = ?', [connector_id]))} field mappings → recon run"
@@ -117,6 +128,15 @@ def run_connector(connector_id: str, user: dict[str, Any]) -> dict[str, Any]:
     x("UPDATE v2_data_contracts SET last_loaded_at = ? WHERE dataset = ?", [now_iso(), c["dataset"]])
     audit(user["name"], "CONNECTOR_RUN", "connector", connector_id, {"run_id": rid, "rows": rows_in, "status": status})
     return {"run_id": rid, "status": status, "rows": rows_in, "message": msg, "recon": recon}
+
+
+def _settled_book() -> dict[tuple[str, str], float]:
+    book: dict[tuple[str, str], float] = {}
+    for t in A.trades():
+        if t["settle_status"] == "Settled":
+            k = (t["fund"], t["sec_id"])
+            book[k] = book.get(k, 0.0) + A.signed_qty(t)
+    return book
 
 
 # ---------------------------------------------------------------- golden pricing
@@ -184,6 +204,7 @@ def _safe_select(sql: str) -> str:
     s = sql.strip().rstrip(";")
     if not re.match(r"^(select|with)\b", s, re.I) or FORBIDDEN.search(s) or ";" in s:
         raise HTTPException(400, "DQ checks must be a single read-only SELECT returning failing rows")
+    assert_sandboxed_sql(s)
     return s
 
 
@@ -274,19 +295,24 @@ def export_dataset(dataset: str, fmt: str, user: dict[str, Any]) -> dict[str, An
     ext = {"parquet": "parquet", "csv": "csv", "json": "json"}[fmt]
     path = EXPORT_DIR / f"{eid}_{dataset}.{ext}"
     opt = {"parquet": "(FORMAT PARQUET)", "csv": "(HEADER, DELIMITER ',')", "json": "(FORMAT JSON)"}[fmt]
+    where = ""
+    if q1("SELECT 1 AS y FROM information_schema.columns WHERE table_name = ? AND column_name = 'fund'", [dataset]):
+        where = " WHERE fund IN (" + ",".join("'" + f.replace("'", "''") + "'" for f in user["funds"]) + ")"
     with v1db._DB_LOCK:
-        v1db.get_conn().execute(f"COPY (SELECT * FROM {dataset}) TO '{path}' {opt}")
-    n = q1(f"SELECT COUNT(*) AS n FROM {dataset}")["n"]
+        v1db.get_conn().execute(f"COPY (SELECT * FROM {dataset}{where}) TO '{path}' {opt}")
+    n = q1(f"SELECT COUNT(*) AS n FROM {dataset}{where}")["n"]
     x("INSERT INTO v2_exports VALUES (?,?,?,?,?,?,?)", [eid, dataset, fmt, str(path.name), n, now_iso(), user["user_id"]])
     audit(user["name"], "DATA_EXPORTED", "dataset", dataset, {"export_id": eid, "format": fmt, "rows": n})
     return {"export_id": eid, "dataset": dataset, "format": fmt, "rows": n, "file": path.name, "bytes": path.stat().st_size,
             "download": f"/api/v2/platform/exports/{eid}/download"}
 
 
-def export_path(eid: str) -> Path:
+def export_path(eid: str, user: dict[str, Any]) -> Path:
     r = q1("SELECT * FROM v2_exports WHERE export_id = ?", [eid])
     if not r:
         raise HTTPException(404, "Export not found")
+    if r["created_by"] != user["user_id"]:
+        raise HTTPException(403, "Exports are scoped to the requester's fund entitlements – only the requester can download")
     return EXPORT_DIR / r["path"]
 
 
@@ -366,10 +392,13 @@ def capital_call(pct: float, purpose: str, due: date | None, user: dict[str, Any
     lps = private_markets()["lps"]
     due = due or add_bdays(AS_OF, 10)
     notices = []
+    if not 0 < pct <= 100:
+        raise HTTPException(400, "Call percentage must be between 0 and 100")
+    short = [lp["name"] for lp in lps if rnd(lp["commitment_usd"] * pct / 100) > lp["unfunded_usd"]]
+    if short:  # validate every LP before booking any notice so a call is all-or-nothing
+        raise HTTPException(409, f"Call exceeds unfunded commitment for {', '.join(short)}")
     for lp in lps:
         amt = rnd(lp["commitment_usd"] * pct / 100)
-        if amt > lp["unfunded_usd"]:
-            raise HTTPException(409, f"Call exceeds unfunded commitment for {lp['name']}")
         aid = next_id("v2_capital_activity", "activity_id", "CAP-", 4)
         x("INSERT INTO v2_capital_activity VALUES (?,?,?,?,?,?,?,?)", [aid, lp["investor_id"], "Meridian Private Credit I", "Capital Call", due, amt, "Pending", purpose])
         notices.append({"activity_id": aid, "investor": lp["name"], "amount_usd": amt, "due": due.isoformat(),

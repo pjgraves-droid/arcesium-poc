@@ -26,6 +26,15 @@ def _one_fund(user: dict[str, Any], fund: str | None) -> str:
     return _funds(user, fund or user["funds"][0])[0]
 
 
+def _entitled_row(user: dict[str, Any], table: str, key: str, value: str, label: str) -> dict[str, Any]:
+    row = q1(f"SELECT * FROM {table} WHERE {key} = ?", [value])
+    if not row:
+        raise HTTPException(404, f"{label} not found")
+    if row.get("fund") not in user["funds"]:
+        raise HTTPException(403, f"{user['name']} is not entitled to {row.get('fund')}")
+    return row
+
+
 # ---------------------------------------------------------------- approval handlers
 
 def _break_waiver(payload: dict[str, Any], user: dict[str, Any]) -> str:
@@ -39,10 +48,10 @@ def install() -> None:
     W.install()
     register_approval_handler("BREAK_WAIVER", _break_waiver)
     register_approval_handler("PRICE_OVERRIDE", D.override_handler)
-    register_approval_handler("PAYMENT", T.payment_release_handler)
-    register_approval_handler("SWEEP", T.payment_release_handler)
+    register_approval_handler("PAYMENT", T.payment_release_handler, T.payment_reject_handler)
+    register_approval_handler("SWEEP", T.payment_release_handler, T.payment_reject_handler)
     register_approval_handler("PERIOD_LOCK", C.lock_override_handler)
-    register_approval_handler("COMPLIANCE_WAIVER", R._waiver_handler)
+    register_approval_handler("COMPLIANCE_WAIVER", R._waiver_handler, R._waiver_reject_handler)
 
 
 # ---------------------------------------------------------------- identity & governance
@@ -218,6 +227,7 @@ def pretrade(body: dict[str, Any] = Body(...), user=U) -> Any:
 @router.post("/trades/{trade_id}/amend")
 def amend(trade_id: str, body: dict[str, Any] = Body(...), user=U) -> Any:
     require(user, "trade.amend")
+    _entitled_row(user, "v2_trades", "trade_id", trade_id, "Trade")
     res = P.amend_trade(trade_id, body.get("changes", {}), body.get("reason", ""), user)
     A.bump()
     return res
@@ -226,6 +236,7 @@ def amend(trade_id: str, body: dict[str, Any] = Body(...), user=U) -> Any:
 @router.post("/trades/{trade_id}/cancel")
 def cancel(trade_id: str, body: dict[str, Any] = Body(default={}), user=U) -> Any:
     require(user, "trade.amend")
+    _entitled_row(user, "v2_trades", "trade_id", trade_id, "Trade")
     res = P.cancel_trade(trade_id, body.get("reason", ""), user)
     A.bump()
     return res
@@ -233,6 +244,7 @@ def cancel(trade_id: str, body: dict[str, Any] = Body(default={}), user=U) -> An
 
 @router.get("/trades/{trade_id}/history")
 def history(trade_id: str, user=U) -> Any:
+    _entitled_row(user, "v2_trades", "trade_id", trade_id, "Trade")
     return P.trade_history(trade_id)
 
 
@@ -280,7 +292,7 @@ def ca_process(ca_id: str, user=U) -> Any:
 
 @router.post("/corporate-actions/{ca_id}/elect")
 def ca_elect(ca_id: str, body: dict[str, Any] = Body(...), user=U) -> Any:
-    require(user, "ca.process")
+    require(user, "trade.book")  # any election (tender or decline) is a PM decision; Ops only processes
     return P.elect_ca(ca_id, body["choice"], user)
 
 
@@ -400,7 +412,7 @@ def locate(body: dict[str, Any] = Body(...), user=U) -> Any:
 
 @router.get("/treasury/payments")
 def payments(user=U) -> Any:
-    return T.payments()
+    return [p for p in T.payments() if p["fund"] in user["funds"]]
 
 
 @router.post("/treasury/payments")
@@ -417,6 +429,7 @@ def payment_submit(payment_id: str, user=U) -> Any:
 
 @router.get("/treasury/payments/{payment_id}/pain001", response_class=PlainTextResponse)
 def payment_xml(payment_id: str, user=U) -> str:
+    _entitled_row(user, "v2_payments", "payment_id", payment_id, "Payment")
     return T.pain001(payment_id)
 
 
@@ -458,6 +471,8 @@ def compliance_rule(body: dict[str, Any] = Body(...), user=U) -> Any:
 
 @router.post("/compliance/breaches/{breach_id}/action")
 def breach_act(breach_id: str, body: dict[str, Any] = Body(...), user=U) -> Any:
+    require(user, "waiver.request" if body.get("action") == "Request Waiver" else "compliance.manage")
+    _entitled_row(user, "v2_compliance_breaches", "breach_id", breach_id, "Breach")
     return R.breach_action(breach_id, body["action"], body.get("note", ""), user)
 
 
@@ -568,12 +583,14 @@ def exports(user=U) -> Any:
 
 @router.post("/platform/exports")
 def export_new(body: dict[str, Any] = Body(...), user=U) -> Any:
+    require(user, "audit.export")
     return D.export_dataset(body["dataset"], body.get("format", "parquet"), user)
 
 
 @router.get("/platform/exports/{export_id}/download")
-def export_dl(export_id: str) -> FileResponse:
-    p = D.export_path(export_id)
+def export_dl(export_id: str, user=U) -> FileResponse:
+    require(user, "audit.export")
+    p = D.export_path(export_id, user)
     return FileResponse(p, filename=p.name)
 
 
@@ -626,12 +643,15 @@ def accept(break_id: str, user=U) -> Any:
 
 @router.get("/ai/audit")
 def ai_audit(user=U) -> Any:
-    return ai.ai_audit()
+    return ai.ai_audit(None if "audit.export" in user["permissions"] else user["user_id"])
 
 
 @router.get("/ai/documents")
 def docs(user=U) -> Any:
-    return {"documents": ai.documents(), "samples": {k: {"filename": v[0], "text": v[1]} for k, v in ai.SAMPLES.items()}}
+    reviewer = "audit.export" in user["permissions"]
+    visible = [d for d in ai.documents() if reviewer or d["uploaded_by"] == user["user_id"]
+               or (d["status"] == "Pending Review" and ai.DOC_APPROVE_PERM.get(d["doc_type"]) in user["permissions"])]
+    return {"documents": visible, "samples": {k: {"filename": v[0], "text": v[1]} for k, v in ai.SAMPLES.items()}}
 
 
 @router.post("/ai/documents/extract")
@@ -651,7 +671,6 @@ def doc_extract(body: dict[str, Any] = Body(...), user=U) -> Any:
 
 @router.post("/ai/documents/{doc_id}/approve")
 def doc_approve(doc_id: str, body: dict[str, Any] = Body(...), user=U) -> Any:
-    require(user, "doc.extract")
     res = ai.approve_doc(doc_id, body.get("fields", {}), user)
     A.bump()
     return res
