@@ -297,7 +297,7 @@ def elect_ca(ca_id: str, choice: str, user: dict[str, Any]) -> dict[str, Any]:
     if ev["status"] in ("Processed", "Processing"):
         raise HTTPException(409, "Event already processed – elections are closed")
     require(user, "trade.book")
-    outside = {t["fund"] for t in A.trades() if t["sec_id"] == ev["sec_id"]} - set(user["funds"])
+    outside = {e["fund"] for e in entitlements(ca_id)} - set(user["funds"])  # only funds holding on the ex-date
     if outside:
         raise HTTPException(403, f"{user['name']} cannot change the tender election for {', '.join(sorted(outside))}")
     if not q("UPDATE v2_ca_events SET election_choice = ?, status = 'Election Submitted' "
