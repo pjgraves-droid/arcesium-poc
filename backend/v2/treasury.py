@@ -256,7 +256,9 @@ def create_payment(body: dict[str, Any], user: dict[str, Any]) -> dict[str, Any]
 
 def submit_payment(payment_id: str, user: dict[str, Any]) -> dict[str, Any]:
     p = q1("SELECT * FROM v2_payments WHERE payment_id = ?", [payment_id])
-    if not p or p["status"] != "Draft":
+    if not p or p["status"] != "Draft" or not q(
+            "UPDATE v2_payments SET status = 'Pending Approval', requested_by = ? WHERE payment_id = ? AND status = 'Draft' RETURNING payment_id",
+            [user["user_id"], payment_id]):
         raise HTTPException(409, "Only draft payments can be submitted")
     appr = request_approval("PAYMENT", payment_id, f"{p['currency']} {p['amount']:,.2f} to {p['beneficiary']} ({p['purpose']})",
                             {"payment_id": payment_id}, user, p["amount"])
@@ -265,7 +267,9 @@ def submit_payment(payment_id: str, user: dict[str, Any]) -> dict[str, Any]:
 
 
 def payment_release_handler(payload: dict[str, Any], user: dict[str, Any]) -> str:
-    x("UPDATE v2_payments SET status = 'Released', approved_by = ? WHERE payment_id = ?", [user["user_id"], payload["payment_id"]])
+    if not q("UPDATE v2_payments SET status = 'Released', approved_by = ? WHERE payment_id = ? AND status = 'Pending Approval' RETURNING payment_id",
+             [user["user_id"], payload["payment_id"]]):
+        raise HTTPException(409, "Payment is no longer pending approval")
     p = q1("SELECT * FROM v2_payments WHERE payment_id = ?", [payload["payment_id"]])
     audit(user["name"], "PAYMENT_RELEASED", "payment", p["payment_id"], {"amount": p["amount"], "beneficiary": p["beneficiary"]})
     return f"Released {p['currency']} {p['amount']:,.2f} via SWIFT pain.001"

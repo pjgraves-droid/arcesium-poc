@@ -228,7 +228,8 @@ def process_ca(ca_id: str, user: dict[str, Any]) -> dict[str, Any]:
     lk = max((d for d in (locked_through(f) for f in {e["fund"] for e in entitlements(ca_id)}) if d), default=None)
     if lk and ev["ex_date"] <= lk:
         raise HTTPException(409, f"Ex-date {ev['ex_date'].isoformat()} falls in a locked period (locked through {lk.isoformat()}) – reopen the period or book as a prior-period adjustment")
-    if not q("UPDATE v2_ca_events SET status = 'Processing' WHERE ca_id = ? AND status = ? RETURNING ca_id", [ca_id, ev["status"]]):
+    if not q("UPDATE v2_ca_events SET status = 'Processing' WHERE ca_id = ? AND status = ? "
+             "AND election_choice IS NOT DISTINCT FROM ? RETURNING ca_id", [ca_id, ev["status"], ev["election_choice"]]):
         raise HTTPException(409, "Event is already being processed")  # claim first so concurrent requests cannot book twice
     try:
         ents = entitlements(ca_id)
@@ -301,8 +302,9 @@ def elect_ca(ca_id: str, choice: str, user: dict[str, Any]) -> dict[str, Any]:
         if outside:
             raise HTTPException(403, f"{user['name']} cannot change the tender election for {', '.join(sorted(outside))}")
     if not q("UPDATE v2_ca_events SET election_choice = ?, status = 'Election Submitted' "
-             "WHERE ca_id = ? AND status NOT IN ('Processed', 'Processing') RETURNING ca_id", [choice, ca_id]):
-        raise HTTPException(409, "Event already processed – elections are closed")
+             "WHERE ca_id = ? AND status NOT IN ('Processed', 'Processing') AND election_choice IS NOT DISTINCT FROM ? RETURNING ca_id",
+             [choice, ca_id, ev["election_choice"]]):
+        raise HTTPException(409, "Election changed or event processed meanwhile – refresh and retry")
     audit(user["name"], "CA_ELECTION", "corporate_action", ca_id, {"choice": choice, "deadline": str(ev["election_deadline"])})
     return q1("SELECT * FROM v2_ca_events WHERE ca_id = ?", [ca_id])
 
