@@ -265,6 +265,11 @@ def request_approval(kind: str, entity_id: str, summary: str, payload: dict[str,
 
 
 def decide_approval(approval_id: str, decision: str, comment: str, user: dict[str, Any]) -> dict[str, Any]:
+    with _DB_LOCK:  # check-and-decide is atomic so concurrent decisions cannot both apply
+        return _decide(approval_id, decision, comment, user)
+
+
+def _decide(approval_id: str, decision: str, comment: str, user: dict[str, Any]) -> dict[str, Any]:
     appr = q1("SELECT * FROM v2_approvals WHERE approval_id = ?", [approval_id])
     if not appr:
         raise HTTPException(status_code=404, detail="Approval not found")

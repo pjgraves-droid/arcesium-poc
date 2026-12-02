@@ -266,7 +266,7 @@ def _book_tender_disposals(ev: dict[str, Any], ents: list[dict[str, Any]], user:
         tid = next_id("v2_trades", "trade_id", "T-", 5)
         x(f"INSERT INTO v2_trades VALUES ({','.join('?' * 21)})", [
             tid, 1, "Active", e["fund"], orig.get("strategy") or "Credit", orig.get("counterparty_id") or "GS-PB", e["sec_id"], "SELL",
-            float(e["qty"]), float(ev["rate"]), A.fxr(ev["currency"], AS_OF), 0.0, AS_OF, ev["pay_date"], "Pending",
+            float(e["qty"]), float(ev["rate"]), A.fxr(ev["currency"], AS_OF), 0.0, max(AS_OF, ev["ex_date"]), ev["pay_date"], "Pending",
             user["name"], f"Corporate action {ev['ca_id']} (tender)", "Matched", ts, ts, ""])
         _snapshot(tid, "NEW", user)
 
@@ -303,7 +303,7 @@ def cash_recon_view() -> dict[str, Any]:
 
 
 def run_cash_match(user: dict[str, Any], tolerance: float = 1.0) -> dict[str, Any]:
-    stm = q("SELECT * FROM v2_bank_statement WHERE match_status = 'Unmatched' ORDER BY value_date")
+    stm = q("SELECT * FROM v2_bank_statement WHERE match_status IN ('Unmatched', 'Exception') ORDER BY value_date")
     led = q("SELECT * FROM v2_cash_ledger WHERE status = 'Expected' ORDER BY value_date")
     used: set[str] = set()
     results = {"exact": 0, "tolerance": 0, "many_to_one": 0, "unmatched": 0}
@@ -380,6 +380,7 @@ def process_deriv_event(event_id: str, user: dict[str, Any]) -> dict[str, Any]:
     if ev["status"] != "Upcoming":
         raise HTTPException(409, f"Event already {ev['status']}")
     pos = q1("SELECT fund FROM positions WHERE sec_id = ? LIMIT 1", [ev["sec_id"]])
+    ev["est_cashflow_usd"] = next((r["est_cashflow_usd"] for r in deriv_calendar() if r["event_id"] == event_id), None) or ev["est_cashflow_usd"]
     if ev["est_cashflow_usd"] and pos:
         acct = q1("SELECT account_id FROM v2_accounts WHERE fund = ? AND currency = 'USD' LIMIT 1", [pos["fund"]]) or \
             q1("SELECT account_id FROM v2_accounts WHERE fund = ? LIMIT 1", [pos["fund"]])
@@ -387,7 +388,7 @@ def process_deriv_event(event_id: str, user: dict[str, Any]) -> dict[str, Any]:
         x("INSERT INTO v2_cash_ledger VALUES (?,?,?,?,?,?,?,?,?,?)",
           [cid, pos["fund"], acct["account_id"], ev["event_date"], ev["est_cashflow_usd"], "USD", "OTC Lifecycle", event_id,
            f"{ev['event_type']} – {ev['description']}", "Expected"])
-    x("UPDATE v2_deriv_events SET status = 'Processed' WHERE event_id = ?", [event_id])
+    x("UPDATE v2_deriv_events SET status = 'Processed', est_cashflow_usd = ? WHERE event_id = ?", [ev["est_cashflow_usd"], event_id])
     audit(user["name"], "DERIV_EVENT_PROCESSED", "derivative_event", event_id, {"type": ev["event_type"], "cashflow": ev["est_cashflow_usd"]})
     return q1("SELECT * FROM v2_deriv_events WHERE event_id = ?", [event_id])
 

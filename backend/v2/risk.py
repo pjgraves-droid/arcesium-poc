@@ -37,7 +37,7 @@ RULE_TYPES = {
 
 
 def _metrics(fund: str, rule: dict[str, Any], pos: list[dict[str, Any]], nav: float, extra_cash: float = 0.0) -> tuple[float, str]:
-    rt = rule["rule_type"]
+    rt = str(rule["rule_type"]).lower()
     if rt in ("issuer_concentration", "firm_issuer"):
         by: dict[str, float] = defaultdict(float)
         names = {}
@@ -109,7 +109,8 @@ def _applicable(rule: dict[str, Any], fund: str) -> bool:
         return True
     if rule["scope_fund"] != "ALL_FUNDS":
         return False
-    override = q1("SELECT rule_id FROM v2_compliance_rules WHERE active AND rule_type = ? AND scope_fund = ?", [rule["rule_type"], fund])
+    override = q1("SELECT rule_id FROM v2_compliance_rules WHERE active AND lower(rule_type) = lower(?) AND scope_fund = ? AND COALESCE(param, '') = COALESCE(?, '')",
+                  [rule["rule_type"], fund, rule.get("param")])
     return override is None
 
 

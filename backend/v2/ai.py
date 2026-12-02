@@ -394,14 +394,21 @@ def _apply_capital_call(fields: dict[str, Any]) -> str:
     pct = fields.get("pct_of_commitment")
     if pct not in (None, "") and abs(amt / lp["commitment_usd"] * 100 - _num(pct)) > 0.05:
         raise HTTPException(409, "Call amount is inconsistent with the stated percentage of commitment")
+    from .posttrade import locked_through
+    due = _date(fields.get("due_date"), ("%d %B %Y", "%Y-%m-%d", "%d-%b-%Y"))
+    lock = locked_through("Meridian Private Credit I")
+    if lock and due <= lock:
+        raise HTTPException(409, f"Due date {due} falls in a locked period (locked through {lock})")
     aid = next_id("v2_capital_activity", "activity_id", "CAP-", 4)
     x("INSERT INTO v2_capital_activity VALUES (?,?,?,?,?,?,?,?)", [aid, lp["investor_id"], "Meridian Private Credit I", "Capital Call",
-                                                                    _date(fields.get("due_date"), ("%d %B %Y", "%Y-%m-%d", "%d-%b-%Y")), amt, "Pending", fields.get("purpose")])
+                                                                    due, amt, "Pending", fields.get("purpose")])
     return f"Capital call {aid} booked (pending)"
 
 
 def _apply_margin_statement(d: dict[str, Any], fields: dict[str, Any], doc_id: str) -> str:
     src = f"{d['filename']} {fields.get('account') or ''}".upper()
+    acct = str(fields.get("account") or "").upper()
+    src = acct or src  # the reviewed account identifies the broker; the filename is only a fallback
     cp = "MS-PB" if ("MORGAN" in src or src.startswith("MS")) else "GS-PB"
     m = re.search(r"USD\s*([\d,.]+)", str(fields.get("add_ons") or ""))
     x("INSERT INTO v2_margin_statements VALUES (?,?,?,?,?)",
@@ -413,8 +420,9 @@ def _apply_margin_statement(d: dict[str, Any], fields: dict[str, Any], doc_id: s
 def _apply_confirm(fields: dict[str, Any], user: dict[str, Any]) -> str:
     notional = _num(fields.get("notional_usd"))
     cp = "GS-PB" if "GOLDMAN" in str(fields.get("counterparty") or "").upper() else "MS-PB"
+    td = _date(fields.get("trade_date"), ("%d %B %Y", "%Y-%m-%d", "%d-%b-%Y")) if fields.get("trade_date") else None
     cands = q("""SELECT trade_id, fund, ABS(quantity * price * fx_rate) AS n FROM v2_trades
-        WHERE counterparty_id = ? AND status = 'Active' AND fund IN (SELECT UNNEST(?))""", [cp, user["funds"]])
+        WHERE counterparty_id = ? AND status = 'Active' AND fund IN (SELECT UNNEST(?)) AND (? IS NULL OR trade_date = ?)""", [cp, user["funds"], td, td])
     t = min((c for c in cands if notional and abs(c["n"] - notional) <= notional * 0.01), key=lambda c: abs(c["n"] - notional), default=None)
     if not t:
         raise HTTPException(409, f"No booked {cp} trade matches notional {notional:,.0f} – confirm left unmatched")

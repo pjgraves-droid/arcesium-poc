@@ -51,12 +51,15 @@ def positions_as_known(valid_date: date, known_at: str) -> list[dict[str, Any]]:
         book[k] = book.get(k, 0.0) + sq
     pxs = {}
     for (f, sid) in book:
-        bt = bitemporal_price(sid, valid_date, known_at)["value"] or q1(
-            "SELECT price FROM v2_bt_prices WHERE sec_id = ? AND valid_date <= ? AND recorded_at <= ? ORDER BY valid_date DESC, recorded_at DESC LIMIT 1",
-            [sid, valid_date, known_at])
-        versioned = q1("SELECT 1 AS y FROM v2_bt_prices WHERE sec_id = ? AND valid_date = ?", [sid, valid_date])
-        # unversioned history is only trusted when no correction exists for that valid date
-        pxs[sid] = bt["price"] if bt else (A.price(sid, valid_date - timedelta(days=1)) if versioned else A.price(sid, valid_date))
+        bt = bitemporal_price(sid, valid_date, known_at)["value"]
+        if bt:
+            pxs[sid] = bt["price"]
+        elif not q1("SELECT 1 AS y FROM v2_bt_prices WHERE sec_id = ? AND valid_date = ?", [sid, valid_date]):
+            pxs[sid] = A.price(sid, valid_date)  # unversioned close for that date
+        else:  # every version of this date was recorded after known_at
+            prior = q1("SELECT price FROM v2_bt_prices WHERE sec_id = ? AND valid_date < ? AND recorded_at <= ? ORDER BY valid_date DESC, recorded_at DESC LIMIT 1",
+                       [sid, valid_date, known_at])
+            pxs[sid] = prior["price"] if prior else A.price(sid, valid_date - timedelta(days=1))
     secs = A.ref()["secs"]
     return [{"fund": f, "sec_id": sid, "ticker": secs[sid]["ticker"], "quantity": qn, "price": rnd(pxs[sid], 4),
              "market_value_usd": rnd(qn * pxs[sid] * A.fxr(secs[sid]["currency"], valid_date))} for (f, sid), qn in book.items() if abs(qn) > 1e-9]
@@ -129,7 +132,7 @@ def run_connector(connector_id: str, user: dict[str, Any]) -> dict[str, Any]:
 def _settled_book() -> dict[tuple[str, str], float]:
     book: dict[tuple[str, str], float] = {}
     for t in A.trades():
-        if t["settle_status"] == "Settled" or (t["settle_date"] <= AS_OF and t["settle_status"] != "Failed"):
+        if t["settle_status"] == "Settled":
             k = (t["fund"], t["sec_id"])
             book[k] = book.get(k, 0.0) + A.signed_qty(t)
     return book

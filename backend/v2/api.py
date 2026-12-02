@@ -471,7 +471,7 @@ def compliance_rule(body: dict[str, Any] = Body(...), user=U) -> Any:
 
 @router.post("/compliance/breaches/{breach_id}/action")
 def breach_act(breach_id: str, body: dict[str, Any] = Body(...), user=U) -> Any:
-    require(user, "compliance.manage")
+    require(user, "waiver.request" if body.get("action") == "Request Waiver" else "compliance.manage")
     _entitled_row(user, "v2_compliance_breaches", "breach_id", breach_id, "Breach")
     return R.breach_action(breach_id, body["action"], body.get("note", ""), user)
 

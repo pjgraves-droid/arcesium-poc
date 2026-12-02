@@ -99,7 +99,7 @@ def margin_replication() -> list[dict[str, Any]]:
             req += m
             lines.append({"ticker": p["ticker"], "market_value_usd": p["market_value_usd"], "rate_pct": pct, "requirement_usd": rnd(m)})
         s = stm.get(cp, {"house_add_on": 0.0, "note": ""})
-        reported = req + s["house_add_on"]
+        reported = s.get("reported_requirement") or (req + s["house_add_on"])
         posted = a["collateral_posted_usd"]
         excess = posted - reported
         call = q1("SELECT * FROM v2_margin_calls WHERE counterparty_id = ? AND call_date = ? ORDER BY call_id DESC LIMIT 1", [cp, AS_OF])
@@ -272,7 +272,7 @@ def payment_release_handler(payload: dict[str, Any], user: dict[str, Any]) -> st
 
 
 def payment_reject_handler(payload: dict[str, Any], user: dict[str, Any]) -> str:
-    x("UPDATE v2_payments SET status = 'Rejected', approved_by = ? WHERE payment_id = ?", [user["user_id"], payload["payment_id"]])
+    x("UPDATE v2_payments SET status = 'Rejected', approved_by = ? WHERE payment_id = ? AND status = 'Pending Approval'", [user["user_id"], payload["payment_id"]])
     return f"Payment {payload['payment_id']} rejected"
 
 

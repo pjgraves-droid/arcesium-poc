@@ -272,3 +272,26 @@ def test_evidence_pack_reflects_failed_controls(client):
     ok = {i["id"]: i["ok"] for i in cl["items"]}
     pricing = next(c for c in ev["controls"] if c["control"].startswith("C-04"))
     assert (pricing["status"] == "Effective") == ok["PRICING"]
+
+
+def test_backtest_threshold_excludes_the_tested_day():
+    from v2.risk import BACKTEST_WINDOW, _backtest
+    # in-sample counting would see 0 exceptions (the -10 losses set their own threshold)
+    assert _backtest([0.0] * BACKTEST_WINDOW + [-10.0] * 10) == 2
+
+
+def test_legacy_uppercase_rule_does_not_abort_compliance(client):
+    from v2.core import x
+    x("INSERT INTO v2_compliance_rules VALUES ('CR-LEGACY', 'Legacy upper', 'ISSUER_CONCENTRATION', 'ALL_FUNDS', NULL, 50, 85, 'Soft', 'old form', TRUE)")
+    assert client.get("/api/v2/compliance", headers=h("r.alvarez")).status_code == 200
+    x("DELETE FROM v2_compliance_rules WHERE rule_id = 'CR-LEGACY'")
+
+
+def test_ops_can_request_compliance_waiver(client):
+    from v2.core import q1
+    b = q1("SELECT breach_id FROM v2_compliance_breaches WHERE status = 'Open' AND fund = 'Meridian Multi-Strat LP' LIMIT 1")
+    if b:
+        r = client.post(f"/api/v2/compliance/breaches/{b['breach_id']}/action", json={"action": "Request Waiver"}, headers=h("m.chen"))
+        assert r.status_code == 200
+        d = client.post(f"/api/v2/approvals/{r.json()['approval']['approval_id']}/decide", json={"decision": "Approved"}, headers=h("r.alvarez"))
+        assert d.status_code == 200
