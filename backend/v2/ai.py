@@ -420,7 +420,7 @@ def _apply_capital_call(fields: dict[str, Any]) -> str:
     return f"Capital call {aid} booked (pending)"
 
 
-def _apply_margin_statement(d: dict[str, Any], fields: dict[str, Any], doc_id: str) -> str:
+def _margin_broker(d: dict[str, Any], fields: dict[str, Any]) -> str:
     src = f"{d['filename']} {fields.get('account') or ''}".upper()
     acct = str(fields.get("account") or "").upper()
     funds = {u.upper() for u in (q1("SELECT string_agg(DISTINCT fund, '|') AS f FROM v2_accounts") or {}).get("f", "").split("|")}
@@ -430,7 +430,11 @@ def _apply_margin_statement(d: dict[str, Any], fields: dict[str, Any], doc_id: s
         ms, gs = bool(re.search(r"\bMS[-_]", src)), bool(re.search(r"\bGS[-_]", src))
     if ms == gs:
         raise HTTPException(409, "Cannot identify a single prime broker on this statement")
-    cp = "MS-PB" if ms else "GS-PB"
+    return "MS-PB" if ms else "GS-PB"
+
+
+def _apply_margin_statement(d: dict[str, Any], fields: dict[str, Any], doc_id: str) -> str:
+    cp = _margin_broker(d, fields)
     m = re.search(r"USD\s*([\d,.]+)", str(fields.get("add_ons") or ""))
     x("INSERT INTO v2_margin_statements VALUES (?,?,?,?,?)",
       [cp, _date(fields.get("statement_date"), ("%d-%b-%Y", "%Y-%m-%d", "%d %B %Y")), _num(fields.get("requirement_usd")),
@@ -456,4 +460,9 @@ def documents(user_id: str | None = None) -> list[dict[str, Any]]:
     rows = q(f"SELECT * FROM v2_documents {where} ORDER BY uploaded_at DESC", params)
     for r in rows:
         r["extracted"] = json.loads(r["extracted"] or "{}")
+        if r["doc_type"] == "margin" and r["status"] == "Pending Review":
+            try:
+                r["target_broker"] = _margin_broker(r, r["extracted"])
+            except HTTPException:
+                r["target_broker"] = "Unidentified – approval will be refused"
     return rows

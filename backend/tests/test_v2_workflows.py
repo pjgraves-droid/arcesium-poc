@@ -348,3 +348,10 @@ def test_csa_approval_refuses_missing_amounts(client):
     assert resp.status_code == 422 and "independent_amount_usd" in resp.json()["detail"]
     docs = client.get("/api/v2/ai/documents", headers=h("m.chen")).json()["documents"]
     assert next(d for d in docs if d["doc_id"] == r["doc_id"])["status"] == "Pending Review"
+
+
+def test_pending_margin_doc_previews_broker(client):
+    s = client.get("/api/v2/ai/documents", headers=h("m.chen")).json()["samples"]["margin"]
+    r = client.post("/api/v2/ai/documents/extract", headers=h("m.chen"), json=s).json()
+    docs = client.get("/api/v2/ai/documents", headers=h("l.okafor")).json()["documents"]
+    assert next(d for d in docs if d["doc_id"] == r["doc_id"])["target_broker"] == "MS-PB"
