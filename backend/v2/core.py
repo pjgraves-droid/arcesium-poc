@@ -242,15 +242,20 @@ def register_approval_handler(kind: str, fn: Callable[[dict[str, Any], dict[str,
 _SQL_FILE_ACCESS = re.compile(
     r"\b(read_\w+|\w+_scan|glob|sniff_csv|query_table|getenv|duckdb_\w+|current_setting|pragma_\w+)\s*\("
     r"|\b(from|join)\s+'"
-    r"|'[^']*(/|\\\\|\.(csv|tsv|parquet|json|ndjson|txt|duckdb|db|gz|xlsx?))[^']*'"
     r"|\b(https?|s3|gcs|az|hf)://",
     re.I,
 )
 
 
+_SQL_LITERAL = re.compile(r"'([^']*)'")
+_SQL_PATHLIKE = re.compile(r"/|\\\\|\.(csv|tsv|parquet|json|ndjson|txt|duckdb|db|gz|xlsx?)", re.I)
+
+
 def assert_sandboxed_sql(sql: str) -> None:
     """Analyst SQL may only read catalog tables: no file, URL or system-function access."""
-    if _SQL_FILE_ACCESS.search(sql):
+    if len(sql) > 20_000:
+        raise HTTPException(status_code=400, detail="Query too long (20,000 character limit)")
+    if _SQL_FILE_ACCESS.search(sql) or any(_SQL_PATHLIKE.search(m) for m in _SQL_LITERAL.findall(sql)):
         raise HTTPException(status_code=400, detail="Only governed catalog tables can be queried (file, URL and system functions are blocked)")
 
 
