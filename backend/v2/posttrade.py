@@ -389,16 +389,20 @@ def process_deriv_event(event_id: str, user: dict[str, Any]) -> dict[str, Any]:
     if ev["status"] != "Upcoming" or not q(
             "UPDATE v2_deriv_events SET status = 'Processing' WHERE event_id = ? AND status = 'Upcoming' RETURNING event_id", [event_id]):
         raise HTTPException(409, f"Event already {ev['status']}")
-    pos = q1("SELECT fund FROM positions WHERE sec_id = ? LIMIT 1", [ev["sec_id"]])
-    ev["est_cashflow_usd"] = next((r["est_cashflow_usd"] for r in deriv_calendar() if r["event_id"] == event_id), None) or ev["est_cashflow_usd"]
-    if ev["est_cashflow_usd"] and pos:
-        acct = q1("SELECT account_id FROM v2_accounts WHERE fund = ? AND currency = 'USD' LIMIT 1", [pos["fund"]]) or \
-            q1("SELECT account_id FROM v2_accounts WHERE fund = ? LIMIT 1", [pos["fund"]])
-        cid = next_id("v2_cash_ledger", "entry_id", "CL-", 5)
-        x("INSERT INTO v2_cash_ledger VALUES (?,?,?,?,?,?,?,?,?,?)",
-          [cid, pos["fund"], acct["account_id"], ev["event_date"], ev["est_cashflow_usd"], "USD", "OTC Lifecycle", event_id,
-           f"{ev['event_type']} – {ev['description']}", "Expected"])
-    x("UPDATE v2_deriv_events SET status = 'Processed', est_cashflow_usd = ? WHERE event_id = ?", [ev["est_cashflow_usd"], event_id])
+    try:
+        pos = q1("SELECT fund FROM positions WHERE sec_id = ? LIMIT 1", [ev["sec_id"]])
+        ev["est_cashflow_usd"] = next((r["est_cashflow_usd"] for r in deriv_calendar() if r["event_id"] == event_id), None) or ev["est_cashflow_usd"]
+        if ev["est_cashflow_usd"] and pos:
+            acct = q1("SELECT account_id FROM v2_accounts WHERE fund = ? AND currency = 'USD' LIMIT 1", [pos["fund"]]) or \
+                q1("SELECT account_id FROM v2_accounts WHERE fund = ? LIMIT 1", [pos["fund"]])
+            cid = next_id("v2_cash_ledger", "entry_id", "CL-", 5)
+            x("INSERT INTO v2_cash_ledger VALUES (?,?,?,?,?,?,?,?,?,?)",
+              [cid, pos["fund"], acct["account_id"], ev["event_date"], ev["est_cashflow_usd"], "USD", "OTC Lifecycle", event_id,
+               f"{ev['event_type']} – {ev['description']}", "Expected"])
+        x("UPDATE v2_deriv_events SET status = 'Processed', est_cashflow_usd = ? WHERE event_id = ?", [ev["est_cashflow_usd"], event_id])
+    except Exception:
+        x("UPDATE v2_deriv_events SET status = 'Upcoming' WHERE event_id = ?", [event_id])
+        raise
     audit(user["name"], "DERIV_EVENT_PROCESSED", "derivative_event", event_id, {"type": ev["event_type"], "cashflow": ev["est_cashflow_usd"]})
     return q1("SELECT * FROM v2_deriv_events WHERE event_id = ?", [event_id])
 

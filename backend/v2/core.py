@@ -118,6 +118,7 @@ USERS: list[dict[str, Any]] = [
     {"user_id": "r.alvarez", "name": "Rosa Alvarez", "title": "Chief Compliance Officer", "role": "Compliance Officer", "funds": FUNDS},
     {"user_id": "a.kim", "name": "Alex Kim", "title": "Portfolio Manager, Multi-Strat", "role": "Portfolio Manager",
      "funds": ["Meridian Multi-Strat LP"]},
+    {"user_id": "p.shah", "name": "Priya Shah", "title": "Chief Investment Officer", "role": "Portfolio Manager", "funds": FUNDS},
     {"user_id": "j.wright", "name": "James Wright", "title": "Investor Relations", "role": "Investor Relations (Read-only)",
      "funds": ["Meridian Private Credit I"]},
 ]

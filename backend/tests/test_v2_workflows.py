@@ -320,5 +320,14 @@ def test_margin_broker_routing_by_id(client):
     assert q1("SELECT counterparty_id FROM v2_margin_statements WHERE note = 'Extracted DOC-T1'")["counterparty_id"] == "MS-PB"
     import pytest
     from fastapi import HTTPException
-    with pytest.raises(HTTPException):
-        _apply_margin_statement({"filename": "MStrat_Margin.txt"}, {"account": "Meridian Global Macro"}, "DOC-T2")
+    base = {"statement_date": "2026-11-30", "requirement_usd": "1"}
+    with pytest.raises(HTTPException) as e:
+        _apply_margin_statement({"filename": "MStrat_Margin.txt"}, {**base, "account": "Meridian Global Macro"}, "DOC-T2")
+    assert e.value.status_code == 409 and "prime broker" in e.value.detail
+    _apply_margin_statement({"filename": "GOLDMAN_ref_MS-123.txt"}, {**base, "account": "Meridian Global Macro"}, "DOC-T3")
+    assert q1("SELECT counterparty_id FROM v2_margin_statements WHERE note = 'Extracted DOC-T3'")["counterparty_id"] == "GS-PB"
+
+
+def test_charter_tender_needs_pm_covering_all_holders(client):
+    assert client.post("/api/v2/corporate-actions/CA-0006/elect", json={"choice": "Tender"}, headers=h("a.kim")).status_code == 403
+    assert client.post("/api/v2/corporate-actions/CA-0006/elect", json={"choice": "Tender"}, headers=h("p.shah")).status_code == 200
