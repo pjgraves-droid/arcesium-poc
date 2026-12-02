@@ -292,7 +292,7 @@ def ca_process(ca_id: str, user=U) -> Any:
 
 @router.post("/corporate-actions/{ca_id}/elect")
 def ca_elect(ca_id: str, body: dict[str, Any] = Body(...), user=U) -> Any:
-    require(user, "ca.process")
+    require(user, "trade.book" if body.get("choice") == "Tender" else "ca.process")  # tendering sells holdings: a PM decision
     return P.elect_ca(ca_id, body["choice"], user)
 
 

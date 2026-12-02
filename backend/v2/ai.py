@@ -410,7 +410,12 @@ def _apply_margin_statement(d: dict[str, Any], fields: dict[str, Any], doc_id: s
     acct = str(fields.get("account") or "").upper()
     funds = {u.upper() for u in (q1("SELECT string_agg(DISTINCT fund, '|') AS f FROM v2_accounts") or {}).get("f", "").split("|")}
     src = acct if acct and acct not in funds else src  # the reviewed account identifies the broker; the filename is only a fallback
-    cp = "MS-PB" if ("MORGAN" in src or src.startswith("MS")) else "GS-PB"
+    if "MORGAN" in src or src.startswith("MS_"):
+        cp = "MS-PB"
+    elif "GOLDMAN" in src or src.startswith("GS_"):
+        cp = "GS-PB"
+    else:
+        raise HTTPException(409, "Cannot identify the prime broker on this statement")
     m = re.search(r"USD\s*([\d,.]+)", str(fields.get("add_ons") or ""))
     x("INSERT INTO v2_margin_statements VALUES (?,?,?,?,?)",
       [cp, _date(fields.get("statement_date"), ("%d-%b-%Y", "%Y-%m-%d", "%d %B %Y")), _num(fields.get("requirement_usd")),

@@ -329,7 +329,7 @@ def run_cash_match(user: dict[str, Any], tolerance: float = 1.0) -> dict[str, An
             results["exact"] += 1
             continue
         tol = [] if s["match_status"] == "Exception" else [  # flagged lines need an exact or netting match
-            e for e in cands if abs(e["amount"] - s["amount"]) <= max(min(tolerance, 100.0), abs(s["amount"]) * 0.0001) and e["value_date"] == s["value_date"]]
+            e for e in cands if abs(e["amount"] - s["amount"]) <= min(max(tolerance, abs(s["amount"]) * 0.0001), 100.0) and e["value_date"] == s["value_date"]]
         if tol:
             mark(s, [tol[0]], f"R2 Amount within tolerance (Δ {s['amount'] - tol[0]['amount']:+,.2f})", 88.0)
             results["tolerance"] += 1
