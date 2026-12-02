@@ -348,6 +348,7 @@ def approve_doc(doc_id: str, fields: dict[str, Any], user: dict[str, Any]) -> di
     require(user, DOC_APPROVE_PERM[d["doc_type"]])
     if d["uploaded_by"] == user["user_id"]:
         raise HTTPException(403, "Four-eyes control: the person who extracted a document cannot approve it")
+    fields = json.loads(d["extracted"] or "{}")  # approve exactly what was extracted and reviewed, never approver-supplied values
     if not q("UPDATE v2_documents SET status = 'Applying' WHERE doc_id = ? AND status = 'Pending Review' RETURNING doc_id", [doc_id]):
         raise HTTPException(409, "Document is already being approved")  # claim first so one upload is applied once
     try:
