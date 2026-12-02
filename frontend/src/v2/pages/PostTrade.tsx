@@ -142,6 +142,7 @@ export function CorpActions() {
   const [sel, setSel] = useState<string | null>(null);
   const det = useGet<{ event: CA; entitlements: Ent[] }>(sel ? `corporate-actions/${sel}` : null);
   const { busy, run } = useAction();
+  const canElect = !!useApp().meta?.user.permissions.includes('trade.book');
   if (error) return <ErrorBox error={error} />;
   if (!data) return <Loading />;
   return (
@@ -166,7 +167,8 @@ export function CorpActions() {
                 { key: 'g', label: 'Gross', align: 'right', render: (r) => `${usd(r.gross_amount, 2)} ${r.currency}` }, { key: 'w', label: 'WHT', align: 'right', render: (r) => usd(r.withholding, 2) },
                 { key: 'n', label: 'Net USD', align: 'right', render: (r) => <Signed v={r.net_usd}>{usd(r.net_usd, 2)}</Signed> }, { key: 'note', label: '', render: (r) => <span className="text-[10.5px] text-[#5C646B]">{r.note}</span> }]} />
             </Card>
-            {det.data.event.election_required && !['Processed', 'Processing'].includes(det.data.event.status) && (
+            {det.data.event.election_required && !['Processed', 'Processing'].includes(det.data.event.status) && !canElect && <Note>Elections are a Portfolio Manager decision – switch to a PM persona covering every holding fund.</Note>}
+            {det.data.event.election_required && !['Processed', 'Processing'].includes(det.data.event.status) && canElect && (
               <div className="flex gap-2">{['Tender', 'Do not tender'].filter((c) => c !== det.data?.event.election_choice).map((c) => <Btn key={c} kind="ghost" busy={busy === c} onClick={() => run(c, () => post(`corporate-actions/${sel}/elect`, { choice: c }), `Election recorded: ${c}`)}>{c}</Btn>)}</div>)}
             {!['Processed', 'Scheduled'].includes(det.data.event.status) && (
               <Btn icon={<Zap className="w-3.5 h-3.5" />} busy={busy === 'proc'} onClick={() => run('proc', () => post<{ message?: string }>(`corporate-actions/${sel}/process`), (r) => r.message || 'Processed — receivable booked, lots adjusted, linked breaks resolved').then(() => setSel(null))}>Process event</Btn>)}

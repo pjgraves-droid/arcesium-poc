@@ -292,9 +292,7 @@ def ca_process(ca_id: str, user=U) -> Any:
 
 @router.post("/corporate-actions/{ca_id}/elect")
 def ca_elect(ca_id: str, body: dict[str, Any] = Body(...), user=U) -> Any:
-    ev = q1("SELECT election_choice FROM v2_ca_events WHERE ca_id = ?", [ca_id]) or {}
-    tender = "Tender" in (body.get("choice"), ev.get("election_choice"))  # setting or withdrawing a tender is a PM decision
-    require(user, "trade.book" if tender else "ca.process")
+    require(user, "trade.book")  # any election (tender or decline) is a PM decision; Ops only processes
     return P.elect_ca(ca_id, body["choice"], user)
 
 

@@ -230,7 +230,7 @@ def process_ca(ca_id: str, user: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(409, f"Ex-date {ev['ex_date'].isoformat()} falls in a locked period (locked through {lk.isoformat()}) – reopen the period or book as a prior-period adjustment")
     if not q("UPDATE v2_ca_events SET status = 'Processing' WHERE ca_id = ? AND status = ? "
              "AND election_choice IS NOT DISTINCT FROM ? RETURNING ca_id", [ca_id, ev["status"], ev["election_choice"]]):
-        raise HTTPException(409, "Event is already being processed")  # claim first so concurrent requests cannot book twice
+        raise HTTPException(409, "Event changed or is already being processed – refresh and retry")  # claim first so concurrent requests cannot book twice
     try:
         ents = entitlements(ca_id)
         rows = []
@@ -296,11 +296,10 @@ def elect_ca(ca_id: str, choice: str, user: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(409, "No election on this event")
     if ev["status"] in ("Processed", "Processing"):
         raise HTTPException(409, "Event already processed – elections are closed")
-    if choice == "Tender" or ev["election_choice"] == "Tender":  # setting or reversing a tender sells holdings: a PM decision
-        require(user, "trade.book")
-        outside = {t["fund"] for t in A.trades() if t["sec_id"] == ev["sec_id"]} - set(user["funds"])
-        if outside:
-            raise HTTPException(403, f"{user['name']} cannot change the tender election for {', '.join(sorted(outside))}")
+    require(user, "trade.book")
+    outside = {t["fund"] for t in A.trades() if t["sec_id"] == ev["sec_id"]} - set(user["funds"])
+    if outside:
+        raise HTTPException(403, f"{user['name']} cannot change the tender election for {', '.join(sorted(outside))}")
     if not q("UPDATE v2_ca_events SET election_choice = ?, status = 'Election Submitted' "
              "WHERE ca_id = ? AND status NOT IN ('Processed', 'Processing') AND election_choice IS NOT DISTINCT FROM ? RETURNING ca_id",
              [choice, ca_id, ev["election_choice"]]):
