@@ -264,6 +264,7 @@ def submit_payment(payment_id: str, user: dict[str, Any]) -> dict[str, Any]:
         appr = request_approval("PAYMENT", payment_id, f"{p['currency']} {p['amount']:,.2f} to {p['beneficiary']} ({p['purpose']})",
                                 {"payment_id": payment_id}, user, p["amount"])
     except Exception:
+        x("UPDATE v2_approvals SET status = 'Cancelled' WHERE kind = 'PAYMENT' AND entity_id = ? AND status = 'Pending'", [payment_id])
         x("UPDATE v2_payments SET status = 'Draft' WHERE payment_id = ?", [payment_id])
         raise
     x("UPDATE v2_payments SET status = 'Pending Approval', approval_id = ?, requested_by = ? WHERE payment_id = ?", [appr["approval_id"], user["user_id"], payment_id])
