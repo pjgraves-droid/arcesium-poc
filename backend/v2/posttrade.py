@@ -219,8 +219,8 @@ def process_ca(ca_id: str, user: dict[str, Any]) -> dict[str, Any]:
     ev = q1("SELECT * FROM v2_ca_events WHERE ca_id = ?", [ca_id])
     if not ev:
         raise HTTPException(404, "Not found")
-    if ev["status"] == "Processed":
-        raise HTTPException(409, "Already processed")
+    if ev["status"] in ("Processed", "Processing"):
+        raise HTTPException(409, f"Already {ev['status'].lower()}")
     if ev["election_required"] and not ev["election_choice"]:
         raise HTTPException(409, "Election required before processing")
     if ev["event_type"] == "Stock Split" and ev["ex_date"] > AS_OF:
@@ -228,17 +228,23 @@ def process_ca(ca_id: str, user: dict[str, Any]) -> dict[str, Any]:
     lk = max((d for d in (locked_through(f) for f in {e["fund"] for e in entitlements(ca_id)}) if d), default=None)
     if lk and ev["ex_date"] <= lk:
         raise HTTPException(409, f"Ex-date {ev['ex_date'].isoformat()} falls in a locked period (locked through {lk.isoformat()}) – reopen the period or book as a prior-period adjustment")
-    ents = entitlements(ca_id)
-    rows = []
-    for e in ents:
-        eid = next_id("v2_ca_entitlements", "ent_id", "ENT-", 5)
-        x("INSERT INTO v2_ca_entitlements VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-          [eid, ca_id, e["fund"], e["sec_id"], e["qty"], e["gross_amount"], e["withholding"], e["net_amount"], e["currency"],
-           e["net_usd"], "Booked", now_iso()])
-        rows.append(eid)
-    if ev["event_type"] == "Tender Offer" and ev["election_choice"] == "Tender":
-        _book_tender_disposals(ev, ents, user)
-    x("UPDATE v2_ca_events SET status = 'Processed' WHERE ca_id = ?", [ca_id])
+    if not q("UPDATE v2_ca_events SET status = 'Processing' WHERE ca_id = ? AND status = ? RETURNING ca_id", [ca_id, ev["status"]]):
+        raise HTTPException(409, "Event is already being processed")  # claim first so concurrent requests cannot book twice
+    try:
+        ents = entitlements(ca_id)
+        rows = []
+        for e in ents:
+            eid = next_id("v2_ca_entitlements", "ent_id", "ENT-", 5)
+            x("INSERT INTO v2_ca_entitlements VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+              [eid, ca_id, e["fund"], e["sec_id"], e["qty"], e["gross_amount"], e["withholding"], e["net_amount"], e["currency"],
+               e["net_usd"], "Booked", now_iso()])
+            rows.append(eid)
+        if ev["event_type"] == "Tender Offer" and ev["election_choice"] == "Tender":
+            _book_tender_disposals(ev, ents, user)
+        x("UPDATE v2_ca_events SET status = 'Processed' WHERE ca_id = ?", [ca_id])
+    except Exception:
+        x("UPDATE v2_ca_events SET status = ? WHERE ca_id = ?", [ev["status"], ca_id])
+        raise
     # book receivable to the cash ledger so cash recs can match the custodian payment
     if ev["event_type"] in ("Cash Dividend", "Coupon"):
         for e in ents:
@@ -287,7 +293,7 @@ def elect_ca(ca_id: str, choice: str, user: dict[str, Any]) -> dict[str, Any]:
     ev = q1("SELECT * FROM v2_ca_events WHERE ca_id = ?", [ca_id])
     if not ev or not ev["election_required"]:
         raise HTTPException(409, "No election on this event")
-    if ev["status"] == "Processed":
+    if ev["status"] in ("Processed", "Processing"):
         raise HTTPException(409, "Event already processed – elections are closed")
     if choice == "Tender" or ev["election_choice"] == "Tender":  # setting or reversing a tender sells holdings: a PM decision
         require(user, "trade.book")

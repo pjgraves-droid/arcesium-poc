@@ -332,3 +332,7 @@ def test_charter_tender_needs_pm_covering_all_holders(client):
     assert client.post("/api/v2/corporate-actions/CA-0006/elect", json={"choice": "Tender"}, headers=h("a.kim")).status_code == 403
     assert client.post("/api/v2/corporate-actions/CA-0006/elect", json={"choice": "Tender"}, headers=h("p.shah")).status_code == 200
     assert client.post("/api/v2/corporate-actions/CA-0006/elect", json={"choice": "Do not tender"}, headers=h("m.chen")).status_code == 403
+    assert client.post("/api/v2/corporate-actions/CA-0006/elect", json={"choice": "Do not tender"}, headers=h("p.shah")).status_code == 200
+    from v2.core import x
+    x("UPDATE v2_ca_events SET status = 'Processing' WHERE ca_id = 'CA-0006'")
+    assert client.post("/api/v2/corporate-actions/CA-0006/process", headers=h("m.chen")).status_code == 409
