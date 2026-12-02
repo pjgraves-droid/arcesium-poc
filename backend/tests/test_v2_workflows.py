@@ -295,3 +295,19 @@ def test_ops_can_request_compliance_waiver(client):
         assert r.status_code == 200
         d = client.post(f"/api/v2/approvals/{r.json()['approval']['approval_id']}/decide", json={"decision": "Approved"}, headers=h("r.alvarez"))
         assert d.status_code == 200
+
+
+def test_ms_margin_statement_routes_to_morgan_stanley(client):
+    from v2.ai import SAMPLES
+    from v2.core import q1
+    fn, text = SAMPLES["margin"]
+    d = client.post("/api/v2/ai/documents/extract", json={"filename": fn, "text": text}, headers=h("m.chen")).json()
+    r = client.post(f"/api/v2/ai/documents/{d['doc_id']}/approve", json={"fields": d["fields"]}, headers=h("l.okafor"))
+    assert r.status_code == 200 and "MS-PB" in r.json()["applied"]
+    assert q1("SELECT counterparty_id FROM v2_margin_statements WHERE note = ?", [f"Extracted {d['doc_id']}"])["counterparty_id"] == "MS-PB"
+
+
+def test_legacy_min_cash_rule_is_a_floor():
+    from v2.risk import _status
+    assert _status({"rule_type": "MIN_CASH", "threshold": 2.0, "warn_pct": 120}, 1.0) == "Breach"
+    assert _status({"rule_type": "MIN_CASH", "threshold": 2.0, "warn_pct": 120}, 5.0) == "Pass"

@@ -91,9 +91,10 @@ def _sec(sid: str) -> dict[str, Any]:
 
 
 def _status(rule: dict[str, Any], metric: float) -> str:
-    if rule["rule_type"] == "restricted_list":
+    rt = str(rule["rule_type"]).lower()
+    if rt == "restricted_list":
         return "Pass"
-    lower_bound = rule["rule_type"] in ("liquidity_floor", "min_cash")
+    lower_bound = rt in ("liquidity_floor", "min_cash")
     thr = rule["threshold"]
     if lower_bound:
         if metric < thr:
@@ -178,7 +179,7 @@ def pretrade_check(fund: str, sec_id: str, side: str, qty: float, px: float) -> 
         after, detail = _metrics(fund, r, pos, nav, extra_cash=-delta_mv)
         before = base.get(r["rule_id"], {}).get("metric", 0.0)
         st = _status(r, after)
-        worse = (after > before) if r["rule_type"] not in ("liquidity_floor", "min_cash") else (after < before)
+        worse = (after > before) if str(r["rule_type"]).lower() not in ("liquidity_floor", "min_cash") else (after < before)
         outcome = "Pass" if st == "Pass" or not worse else ("Block" if st == "Breach" and r["severity"] == "Hard" else "Warn")
         results.append({"rule_id": r["rule_id"], "name": r["name"], "severity": r["severity"], "before": rnd(before, 2),
                         "after": rnd(after, 2), "threshold": r["threshold"], "outcome": outcome, "detail": detail})

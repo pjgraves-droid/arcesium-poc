@@ -55,7 +55,8 @@ def positions_as_known(valid_date: date, known_at: str) -> list[dict[str, Any]]:
         if bt:
             pxs[sid] = bt["price"]
         elif not q1("SELECT 1 AS y FROM v2_bt_prices WHERE sec_id = ? AND valid_date = ?", [sid, valid_date]):
-            pxs[sid] = A.price(sid, valid_date)  # unversioned close for that date
+            known_day = date.fromisoformat(str(known_at)[:10]) if known_at else valid_date
+            pxs[sid] = A.price(sid, min(valid_date, known_day))  # unversioned close, never later than the cutoff
         else:  # every version of this date was recorded after known_at
             prior = q1("SELECT price FROM v2_bt_prices WHERE sec_id = ? AND valid_date < ? AND recorded_at <= ? ORDER BY valid_date DESC, recorded_at DESC LIMIT 1",
                        [sid, valid_date, known_at])

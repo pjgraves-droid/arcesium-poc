@@ -408,7 +408,8 @@ def _apply_capital_call(fields: dict[str, Any]) -> str:
 def _apply_margin_statement(d: dict[str, Any], fields: dict[str, Any], doc_id: str) -> str:
     src = f"{d['filename']} {fields.get('account') or ''}".upper()
     acct = str(fields.get("account") or "").upper()
-    src = acct or src  # the reviewed account identifies the broker; the filename is only a fallback
+    funds = {u.upper() for u in (q1("SELECT string_agg(DISTINCT fund, '|') AS f FROM v2_accounts") or {}).get("f", "").split("|")}
+    src = acct if acct and acct not in funds else src  # the reviewed account identifies the broker; the filename is only a fallback
     cp = "MS-PB" if ("MORGAN" in src or src.startswith("MS")) else "GS-PB"
     m = re.search(r"USD\s*([\d,.]+)", str(fields.get("add_ons") or ""))
     x("INSERT INTO v2_margin_statements VALUES (?,?,?,?,?)",

@@ -265,11 +265,6 @@ def request_approval(kind: str, entity_id: str, summary: str, payload: dict[str,
 
 
 def decide_approval(approval_id: str, decision: str, comment: str, user: dict[str, Any]) -> dict[str, Any]:
-    with _DB_LOCK:  # check-and-decide is atomic so concurrent decisions cannot both apply
-        return _decide(approval_id, decision, comment, user)
-
-
-def _decide(approval_id: str, decision: str, comment: str, user: dict[str, Any]) -> dict[str, Any]:
     appr = q1("SELECT * FROM v2_approvals WHERE approval_id = ?", [approval_id])
     if not appr:
         raise HTTPException(status_code=404, detail="Approval not found")
@@ -279,15 +274,16 @@ def _decide(approval_id: str, decision: str, comment: str, user: dict[str, Any])
     require(user, rule["approve_perm"])
     if appr["requested_by"] == user["user_id"]:
         raise HTTPException(status_code=403, detail="Four-eyes control: the requester cannot approve their own request")
+    if not q("UPDATE v2_approvals SET status = 'Deciding' WHERE approval_id = ? AND status = 'Pending' RETURNING approval_id", [approval_id]):
+        raise HTTPException(status_code=409, detail="Approval is already being decided")  # claim first so concurrent decisions cannot both apply
     outcome = ""
-    if decision == "Approved":
-        handler = _approval_handlers.get(appr["kind"])
+    handler = (_approval_handlers if decision == "Approved" else _rejection_handlers if decision == "Rejected" else {}).get(appr["kind"])
+    try:
         if handler:
             outcome = handler(json.loads(appr["payload"]), user)
-    elif decision == "Rejected":
-        handler = _rejection_handlers.get(appr["kind"])
-        if handler:
-            outcome = handler(json.loads(appr["payload"]), user)
+    except Exception:
+        x("UPDATE v2_approvals SET status = 'Pending' WHERE approval_id = ?", [approval_id])
+        raise
     x(
         "UPDATE v2_approvals SET status = ?, decided_by = ?, decided_at = ?, comment = ?, outcome = ? WHERE approval_id = ?",
         [decision, user["user_id"], now_iso(), comment, outcome, approval_id],

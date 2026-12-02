@@ -287,6 +287,8 @@ def elect_ca(ca_id: str, choice: str, user: dict[str, Any]) -> dict[str, Any]:
     ev = q1("SELECT * FROM v2_ca_events WHERE ca_id = ?", [ca_id])
     if not ev or not ev["election_required"]:
         raise HTTPException(409, "No election on this event")
+    if ev["status"] == "Processed":
+        raise HTTPException(409, "Event already processed – elections are closed")
     x("UPDATE v2_ca_events SET election_choice = ?, status = 'Election Submitted' WHERE ca_id = ?", [choice, ca_id])
     audit(user["name"], "CA_ELECTION", "corporate_action", ca_id, {"choice": choice, "deadline": str(ev["election_deadline"])})
     return q1("SELECT * FROM v2_ca_events WHERE ca_id = ?", [ca_id])
@@ -314,6 +316,9 @@ def run_cash_match(user: dict[str, Any], tolerance: float = 1.0) -> dict[str, An
         for e in entries:
             used.add(e["entry_id"])
             x("UPDATE v2_cash_ledger SET status = 'Matched' WHERE entry_id = ?", [e["entry_id"]])
+        if s["match_status"] == "Exception":
+            x("UPDATE v2_exceptions SET status = 'Resolved', resolution = ?, updated_at = ? WHERE entity_ref = ? AND status <> 'Resolved'",
+              [f"Matched by {rule}", now_iso(), s["stmt_id"]])
 
     for s in stm:
         cands = [e for e in led if e["entry_id"] not in used and e["account_id"] == s["account_id"] and e["currency"] == s["currency"]]
@@ -323,7 +328,8 @@ def run_cash_match(user: dict[str, Any], tolerance: float = 1.0) -> dict[str, An
             mark(s, [e], "R1 Exact amount + account (±3d)", 99.0 if e["value_date"] == s["value_date"] else 93.0)
             results["exact"] += 1
             continue
-        tol = [e for e in cands if abs(e["amount"] - s["amount"]) <= max(tolerance, abs(s["amount"]) * 0.0001) and e["value_date"] == s["value_date"]]
+        tol = [] if s["match_status"] == "Exception" else [  # flagged lines need an exact or netting match
+            e for e in cands if abs(e["amount"] - s["amount"]) <= max(min(tolerance, 100.0), abs(s["amount"]) * 0.0001) and e["value_date"] == s["value_date"]]
         if tol:
             mark(s, [tol[0]], f"R2 Amount within tolerance (Δ {s['amount'] - tol[0]['amount']:+,.2f})", 88.0)
             results["tolerance"] += 1
