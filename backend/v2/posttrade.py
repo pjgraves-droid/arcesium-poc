@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import HTTPException
 
 from . import accounting as A
-from .core import AS_OF, add_bdays, audit, next_id, now_iso, q, q1, require, rnd, x
+from .core import AS_OF, USERS, add_bdays, audit, next_id, now_iso, q, q1, require, rnd, x
 
 TRADE_COLS = ["trade_id", "version", "status", "fund", "strategy", "counterparty_id", "sec_id", "side", "quantity", "price",
               "fx_rate", "commission", "trade_date", "settle_date", "settle_status", "trader", "source", "confirm_status",
@@ -225,7 +225,14 @@ def process_ca(ca_id: str, user: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(409, "Election required before processing")
     if ev["event_type"] == "Stock Split" and ev["ex_date"] > AS_OF:
         raise HTTPException(409, f"Split effective {ev['ex_date'].isoformat()} – cannot process before ex-date")
-    lk = max((d for d in (locked_through(f) for f in {e["fund"] for e in entitlements(ca_id)}) if d), default=None)
+    holders = {e["fund"] for e in entitlements(ca_id)}
+    if ev["election_required"]:  # holdings may have changed since the election: the elector must still cover every holder
+        last = q1("SELECT actor FROM v2_audit_chain WHERE action = 'CA_ELECTION' AND entity_id = ? ORDER BY seq DESC LIMIT 1", [ca_id])
+        elector = next((u for u in USERS if last and u["name"] == last["actor"]), None)
+        uncovered = holders - set(elector["funds"] if elector else [])
+        if uncovered:
+            raise HTTPException(409, f"Election must be re-confirmed by a PM covering {', '.join(sorted(uncovered))}")
+    lk = max((d for d in (locked_through(f) for f in holders) if d), default=None)
     if lk and ev["ex_date"] <= lk:
         raise HTTPException(409, f"Ex-date {ev['ex_date'].isoformat()} falls in a locked period (locked through {lk.isoformat()}) – reopen the period or book as a prior-period adjustment")
     if not q("UPDATE v2_ca_events SET status = 'Processing' WHERE ca_id = ? AND status = ? "
