@@ -311,3 +311,14 @@ def test_legacy_min_cash_rule_is_a_floor():
     from v2.risk import _status
     assert _status({"rule_type": "MIN_CASH", "threshold": 2.0, "warn_pct": 120}, 1.0) == "Breach"
     assert _status({"rule_type": "MIN_CASH", "threshold": 2.0, "warn_pct": 120}, 5.0) == "Pass"
+
+
+def test_margin_broker_routing_by_id(client):
+    from v2.ai import _apply_margin_statement
+    from v2.core import q1
+    _apply_margin_statement({"filename": "statement.txt"}, {"account": "MS-PB", "statement_date": "2026-11-30", "requirement_usd": "1"}, "DOC-T1")
+    assert q1("SELECT counterparty_id FROM v2_margin_statements WHERE note = 'Extracted DOC-T1'")["counterparty_id"] == "MS-PB"
+    import pytest
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException):
+        _apply_margin_statement({"filename": "MStrat_Margin.txt"}, {"account": "Meridian Global Macro"}, "DOC-T2")

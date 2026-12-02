@@ -410,9 +410,9 @@ def _apply_margin_statement(d: dict[str, Any], fields: dict[str, Any], doc_id: s
     acct = str(fields.get("account") or "").upper()
     funds = {u.upper() for u in (q1("SELECT string_agg(DISTINCT fund, '|') AS f FROM v2_accounts") or {}).get("f", "").split("|")}
     src = acct if acct and acct not in funds else src  # the reviewed account identifies the broker; the filename is only a fallback
-    if "MORGAN" in src or src.startswith("MS_"):
+    if re.search(r"MORGAN|\bMS[-_]", src):
         cp = "MS-PB"
-    elif "GOLDMAN" in src or src.startswith("GS_"):
+    elif re.search(r"GOLDMAN|\bGS[-_]", src):
         cp = "GS-PB"
     else:
         raise HTTPException(409, "Cannot identify the prime broker on this statement")

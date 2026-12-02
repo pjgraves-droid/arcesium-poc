@@ -289,6 +289,9 @@ def elect_ca(ca_id: str, choice: str, user: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(409, "No election on this event")
     if ev["status"] == "Processed":
         raise HTTPException(409, "Event already processed – elections are closed")
+    outside = {t["fund"] for t in A.trades() if t["sec_id"] == ev["sec_id"]} - set(user["funds"])
+    if choice == "Tender" and outside:
+        raise HTTPException(403, f"{user['name']} cannot tender for {', '.join(sorted(outside))}")
     x("UPDATE v2_ca_events SET election_choice = ?, status = 'Election Submitted' WHERE ca_id = ?", [choice, ca_id])
     audit(user["name"], "CA_ELECTION", "corporate_action", ca_id, {"choice": choice, "deadline": str(ev["election_deadline"])})
     return q1("SELECT * FROM v2_ca_events WHERE ca_id = ?", [ca_id])
@@ -383,7 +386,8 @@ def process_deriv_event(event_id: str, user: dict[str, Any]) -> dict[str, Any]:
     ev = q1("SELECT * FROM v2_deriv_events WHERE event_id = ?", [event_id])
     if not ev:
         raise HTTPException(404, "Not found")
-    if ev["status"] != "Upcoming":
+    if ev["status"] != "Upcoming" or not q(
+            "UPDATE v2_deriv_events SET status = 'Processing' WHERE event_id = ? AND status = 'Upcoming' RETURNING event_id", [event_id]):
         raise HTTPException(409, f"Event already {ev['status']}")
     pos = q1("SELECT fund FROM positions WHERE sec_id = ? LIMIT 1", [ev["sec_id"]])
     ev["est_cashflow_usd"] = next((r["est_cashflow_usd"] for r in deriv_calendar() if r["event_id"] == event_id), None) or ev["est_cashflow_usd"]
