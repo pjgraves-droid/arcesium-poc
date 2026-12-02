@@ -231,7 +231,7 @@ export function Exceptions() {
       </div>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <Card className="xl:col-span-2" title={<span className="flex items-center gap-2">Aging heatmap <Feature code="PT-04">SLA & aging</Feature></span>}
-          actions={<Btn small kind="ghost" busy={busy === 'auto'} onClick={() => run('auto', () => post<{ closed: number }>('exceptions/auto-close'), (r) => `Auto-close rules closed ${r.closed ?? 0} exceptions`)}>Run auto-close rules</Btn>}>
+          actions={<Btn small kind="ghost" busy={busy === 'auto'} onClick={() => run('auto', () => post<{ closed: string[]; left_open: string[] }>('exceptions/auto-close'), (r) => `Auto-close closed ${r.closed.length} timing break(s); ${r.left_open.length} left open (variance not explained by pending settlements)`)}>Run auto-close rules</Btn>}>
           <table className="w-full text-[11px]">
             <thead><tr><th className="text-left font-semibold text-[#5C646B] pb-1.5">Category</th>{buckets.map((b) => <th key={b} className="font-semibold text-[#5C646B] pb-1.5">{b}</th>)}</tr></thead>
             <tbody>{Object.entries(data.heatmap).map(([c, row]) => (

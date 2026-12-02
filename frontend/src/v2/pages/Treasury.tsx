@@ -167,7 +167,7 @@ export function Payments() {
           { key: 'requested_by', label: 'Maker' }, { key: 'approved_by', label: 'Checker', render: (r) => r.approved_by || '–' }, { key: 's', label: 'Status', render: (r) => <Pill>{r.status}</Pill> },
           { key: 'x', label: '', render: (r) => <div className="flex gap-1">
             {r.status === 'Draft' && <Btn small icon={<Send className="w-3 h-3" />} busy={busy === r.payment_id} onClick={() => run(r.payment_id, () => post(`treasury/payments/${r.payment_id}/submit`), `${r.payment_id} submitted for approval`)}>Submit</Btn>}
-            <Btn small kind="ghost" icon={<FileCode className="w-3 h-3" />} onClick={() => get<string>(`treasury/payments/${r.payment_id}/pain001`).then(setXml)}>pain.001</Btn></div> },
+            {r.status === 'Released' ? <Btn small kind="ghost" icon={<FileCode className="w-3 h-3" />} onClick={() => get<string>(`treasury/payments/${r.payment_id}/pain001`).then(setXml)}>pain.001</Btn> : <span className="text-[10px] text-[#8A9096]" title="pain.001 is generated after release">pain.001 after release</span>}</div> },
         ]} />
       </Card>
       <Drawer open={open} onClose={() => setOpen(false)} title="New payment instruction" subtitle="Validated against the SSI master; routed to the four-eyes queue">

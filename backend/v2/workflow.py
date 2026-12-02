@@ -156,7 +156,7 @@ def _pending_settlement_explains(e: dict[str, Any]) -> bool:
     variance = b["internal_qty"] - b["external_qty"]
     pending = q1("""SELECT COALESCE(SUM(CASE WHEN side IN ('BUY','BUY TO COVER') THEN quantity ELSE -quantity END), 0) AS n
         FROM v2_trades WHERE fund = ? AND sec_id = ? AND status = 'Active' AND settle_status = 'Pending'""", [b["fund"], b["sec_id"]])["n"]
-    return abs(variance) > 1e-9 and abs(abs(pending) - abs(variance)) <= 1e-6
+    return abs(variance) > 1e-9 and abs(pending - variance) <= 1e-6  # same direction and size
 
 
 # ---------------------------------------------------------------- webhooks / notifications
